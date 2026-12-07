@@ -5,158 +5,56 @@ interface EarthSceneProps {
   longitude: number;
 }
 
-type CloudImage = { canvas: HTMLCanvasElement; label: string };
-const GIBS = 'https://gibs.earthdata.nasa.gov';
-const SATELLITES = ['Terra', 'Aqua'] as const;
+// Transparent cloud composites from Live Cloud Maps (Matt Eason).
+// Source data attribution: Contains modified EUMETSAT data.
+const CLOUD_ROOT = 'https://clouds.matteason.co.uk/images';
+const CLOUD_CHECK_INTERVAL = 30 * 60 * 1000;
+const CLOUD_SIZES = ['4096x2048', '2048x1024'] as const;
 
-// NASA MODIS Cloud Fraction (0–100%) RGB legend.
-const groups = [
-  [0,5,102,0,119,1], [6,11,183,15,141,1],
-  [12,18,0,0,100,1], [19,24,0,0,170,1], [25,30,0,0,255,1],
-  [31,37,0,136,238,0], [38,43,0,80,0,0], [44,49,0,136,0,0],
-  [50,56,0,220,0,0], [57,62,255,255,0,2], [63,68,240,190,64,2],
-  [69,75,187,136,0,2], [76,81,122,90,3,2], [82,87,110,0,0,2],
-  [88,94,170,0,0,2], [95,100,255,0,0,2],
-];
-const palette = new Map<number, number>();
-for (const [start,end,r,g,b,channel] of groups) {
-  for (let v = start; v <= end; v++) {
-    const rgb = [r,g,b];
-    rgb[channel] += v-start;
-    palette.set((rgb[0]<<16)|(rgb[1]<<8)|rgb[2], v);
-  }
-}
-
-async function getImage(url: string, signal: AbortSignal): Promise<ImageBitmap> {
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  if (signal.aborted) abort();
-  signal.addEventListener('abort', abort, { once: true });
-  const timer = window.setTimeout(abort, 12000);
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) throw new Error(`NASA HTTP ${res.status}`);
-    const blob = await res.blob();
-    if (!blob.type.startsWith('image/')) {
-      throw new Error(`NASA returned ${blob.type || 'unknown content'} instead of an image`);
-    }
-    return await createImageBitmap(blob, { colorSpaceConversion: 'none' });
-  } finally {
-    window.clearTimeout(timer);
-    signal.removeEventListener('abort', abort);
-  }
-}
-
-function makeCanvas(width: number, height: number) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new Error('Canvas unavailable');
-  ctx.imageSmoothingEnabled = false;
-  return { canvas, ctx };
-}
-
-// Convert only recognized scientific colors to white, retaining transparency.
-function whitenClouds(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
-  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const p = pixels.data;
-  const memo = new Map<number, number>();
-  let valid = 0;
-  let cloudy = 0;
-  for (let i = 0; i < p.length; i += 4) {
-    if (p[i+3] === 0) continue;
-    const r = p[i], g = p[i+1], b = p[i+2];
-    const key = (r<<16)|(g<<8)|b;
-    let value = palette.get(key);
-    // Allow minor PNG/canvas color rounding, never turn arbitrary land into clouds.
-    if (value === undefined) {
-      value = memo.get(key);
-      if (value === undefined) {
-        let best = 25;
-        value = -1;
-        for (const [k, v] of palette) {
-          const d = (r-(k>>16))**2 + (g-((k>>8)&255))**2 + (b-(k&255))**2;
-          if (d < best) { best = d; value = v; }
-        }
-        if (memo.size < 8192) memo.set(key, value);
-      }
-    }
-    if (value < 0) { p[i+3] = 0; continue; }
-    valid++;
-    if (value > 5) cloudy++;
-    const sourceAlpha = p[i+3]/255;
-    p[i] = p[i+1] = p[i+2] = 255;
-    p[i+3] = Math.round(Math.pow(value/100, 1.25)*245*sourceAlpha);
-  }
-  if (valid < canvas.width*canvas.height*0.01 || cloudy === 0) {
-    throw new Error('No usable MODIS cloud pixels in response');
-  }
-  ctx.putImageData(pixels, 0, 0);
-  return canvas;
-}
-
-async function wmsCloud(layer: string, date: string | null, signal: AbortSignal) {
-  const params = new URLSearchParams({
-    SERVICE:'WMS', VERSION:'1.1.1', REQUEST:'GetMap', LAYERS:layer,
-    STYLES:'', SRS:'EPSG:4326', BBOX:'-180,-90,180,90',
-    WIDTH:'1024', HEIGHT:'512', FORMAT:'image/png', TRANSPARENT:'TRUE',
-  });
-  if (date) params.set('TIME',date);
-  const image = await getImage(`${GIBS}/wms/epsg4326/best/wms.cgi?${params}`, signal);
-  try {
-    const { canvas, ctx } = makeCanvas(image.width,image.height);
-    ctx.drawImage(image,0,0);
-    return whitenClouds(canvas,ctx);
-  } finally { image.close(); }
-}
-
-// Independent WMTS fallback: at level 1 each 512px tile spans 144 degrees.
-// Crop the NASA tile grid to the actual 360 x 180 degree Earth rectangle.
-async function wmtsCloud(layer: string, date: string | null, signal: AbortSignal) {
-  const { canvas, ctx } = makeCanvas(1280,640);
-  const base = `${GIBS}/wmts/epsg4326/best/${layer}/default/${date || 'default'}/2km/1`;
-  const tiles = Array.from({ length: 6 }, (_,i) => ({ x:i%3, y:Math.floor(i/3) }));
-  const results = await Promise.allSettled(tiles.map(async ({x,y}) => {
-    const img = await getImage(`${base}/${y}/${x}.png`,signal);
-    try { ctx.drawImage(img,x*512,y*512); } finally { img.close(); }
-  }));
-  if (!results.some(r=>r.status==='fulfilled')) {
-    throw new Error('NASA WMTS tiles unavailable');
-  }
-  return whitenClouds(canvas,ctx);
-}
-
+type CloudImage = { blob: Blob; label: string };
 let cachedCloud: CloudImage | null = null;
 let cacheTime = 0;
 
 async function findClouds(signal: AbortSignal): Promise<CloudImage> {
-  if (cachedCloud && Date.now()-cacheTime < 30*60*1000) return cachedCloud;
-  const dateFor = (ago: number) => new Date(Date.now()-ago*86400000).toISOString().slice(0,10);
-  // Try recent dated products first, then let NASA select its default date.
-  const attempts = [dateFor(1), dateFor(2), null];
+  if (cachedCloud && Date.now() - cacheTime < CLOUD_CHECK_INTERVAL) {
+    return cachedCloud;
+  }
+
   const failures: string[] = [];
-  // Prefer WMS; if it fails, try separately hosted tiled imagery.
-  for (const method of [wmsCloud, wmtsCloud]) {
-    for (const date of attempts) {
-      for (const satellite of SATELLITES) {
-        if (signal.aborted) throw new Error('Cloud load cancelled');
-        try {
-          const canvas = await method(`MODIS_${satellite}_Cloud_Fraction_Day`,date,signal);
-          const label = `NASA ${satellite} · ${date ? `Requested ${date} UTC` : 'Default observation (date not verified)'}`;
-          cachedCloud = { canvas, label };
-          cacheTime = Date.now();
-          return cachedCloud;
-        } catch (e) {
-          if (signal.aborted) throw e;
-          const message = e instanceof Error ? e.message : String(e);
-          failures.push(message);
-          console.warn('Cloud attempt failed', method.name, satellite, date, message);
-        }
+  for (const size of CLOUD_SIZES) {
+    if (signal.aborted) throw new Error('Cloud load cancelled');
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    if (signal.aborted) cancel();
+    const timer = window.setTimeout(cancel, 20000);
+    try {
+      const response = await fetch(`${CLOUD_ROOT}/${size}/clouds-alpha.png`, {
+        signal: controller.signal,
+        cache: 'no-cache',
+      });
+      if (!response.ok) throw new Error(`Cloud server HTTP ${response.status}`);
+      const blob = await response.blob();
+      if (blob.type !== 'image/png') throw new Error('Cloud server did not return a PNG image');
+      const image = await createImageBitmap(blob);
+      try {
+        if (image.width !== 2 * image.height) throw new Error('Invalid cloud map dimensions');
+      } finally {
+        image.close();
       }
+      if (signal.aborted) throw new Error('Cloud load cancelled');
+      cachedCloud = { blob, label: 'Satellite cloud composite · ' + size };
+      cacheTime = Date.now();
+      return cachedCloud;
+    } catch (e) {
+      if (signal.aborted) throw e;
+      failures.push(e instanceof Error ? e.message : String(e));
+    } finally {
+      window.clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
     }
   }
-  throw new Error([...new Set(failures)].join('; ') || 'No usable NASA cloud imagery');
+  throw new Error(failures.join('; ') || 'Cloud map unavailable');
 }
 
 export default function EarthScene({ latitude, longitude }: EarthSceneProps) {
@@ -199,13 +97,20 @@ export default function EarthScene({ latitude, longitude }: EarthSceneProps) {
       try {
         const result = await findClouds(abort.signal);
         if (disposed || viewer.isDestroyed()) return;
-        const provider = await C.SingleTileImageryProvider.fromUrl(result.canvas.toDataURL('image/png'), {
-          rectangle:C.Rectangle.fromDegrees(-180,-90,180,90),
-          credit:new C.Credit('NASA GIBS / MODIS Cloud Fraction'),
-        });
+        // The PNG already has transparent, soft cloud edges. No palette conversion.
+        const url = URL.createObjectURL(result.blob);
+        let provider;
+        try {
+          provider = await C.SingleTileImageryProvider.fromUrl(url, {
+            rectangle: C.Rectangle.fromDegrees(-180, -90, 180, 90),
+            credit: new C.Credit('Contains modified EUMETSAT data | Live Cloud Maps'),
+          });
+        } finally {
+          URL.revokeObjectURL(url);
+        }
         if (disposed || viewer.isDestroyed()) return;
         const next = viewer.imageryLayers.addImageryProvider(provider);
-        next.alpha = 0.9;
+        next.alpha = 0.88;
         next.show = cloudVisibleRef.current;
         if (cloudLayerRef.current) viewer.imageryLayers.remove(cloudLayerRef.current,true);
         cloudLayerRef.current = next;
@@ -258,7 +163,7 @@ export default function EarthScene({ latitude, longitude }: EarthSceneProps) {
       controller.inertiaZoom = 0.8;
       viewer.camera.setView({ destination:C.Cartesian3.fromDegrees(78,22,18000000) });
       void updateClouds();
-      timer = window.setInterval(()=>{ void updateClouds(); },30*60*1000);
+      timer = window.setInterval(()=>{ void updateClouds(); }, CLOUD_CHECK_INTERVAL);
     } catch(e) {
       console.error('Earth initialization failed',e);
       setError('Unable to initialize 3D Earth.');
@@ -297,6 +202,7 @@ export default function EarthScene({ latitude, longitude }: EarthSceneProps) {
       <div className="absolute bottom-9 left-4 right-4 z-20 text-xs text-white/80 pointer-events-none">
         <div className="inline-block rounded-lg bg-black/60 px-3 py-2">
           {cloudLabel || (cloudError ? 'Satellite clouds unavailable' : 'Loading satellite clouds…')}
+          {cloudLabel && <div className="mt-1 text-white/60">Near-real-time imagery · typically updated every 3 hours</div>}
           {cloudError && <div className="mt-1 text-orange-200 break-words">{cloudLabel ? 'Previous data retained. ' : ''}{cloudError}</div>}
           {cloudError && <button type="button" className="pointer-events-auto mt-2 underline text-white" onClick={()=>{cacheTime=0;setRetry(v=>v+1);}}>Retry clouds</button>}
         </div>
