@@ -9,283 +9,474 @@ import {
 
 import {
   Mic,
-  MicOff,
   Sparkles,
-  Volume2,
-  VolumeX,
-  Send,
-  Languages,
   AudioLines,
+  Languages,
   Loader2,
+  PhoneOff,
+  Radio,
+  AlertCircle,
 } from 'lucide-react';
 
 import type { WeatherData } from '@/types/weather';
 
 type Language = 'hi-IN' | 'en-IN';
 
+type Phase =
+  | 'idle'
+  | 'connecting'
+  | 'listening'
+  | 'thinking'
+  | 'speaking'
+  | 'error';
+
 interface Props {
   data: WeatherData;
 }
 
-interface Message {
-  role: 'user' | 'assistant';
-  text: string;
+const styles = `
+.cosmo-voice-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  padding: 30px;
+  border-radius: 24px;
+  color: #f8fafc;
+  border: 1px solid rgba(103,232,249,.14);
+  background:
+    radial-gradient(
+      ellipse at 50% 45%,
+      rgba(37,99,235,.16),
+      transparent 65%
+    ),
+    linear-gradient(
+      145deg,
+      #09182c,
+      #050c19
+    );
+  box-shadow:
+    0 20px 60px rgba(0,0,0,.25);
 }
 
-// ===========================================
-// FORMAT HELPERS
-// ===========================================
-
-function format(
-  value: unknown,
-  suffix = '',
-  decimals = 0
-) {
-  return typeof value === 'number' &&
-    Number.isFinite(value)
-    ? value.toFixed(decimals) + suffix
-    : 'Unavailable';
+.cosmo-voice-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 
-function clockTime(value?: string) {
-  const match = value?.match(/T(\d{2}):(\d{2})/);
-
-  if (!match) return 'Unavailable';
-
-  const hour = Number(match[1]);
-
-  return `${hour % 12 || 12}:${match[2]} ${
-    hour >= 12 ? 'PM' : 'AM'
-  }`;
+.cosmo-voice-logo {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  color: #67e8f9;
+  background: rgba(34,211,238,.08);
+  border: 1px solid rgba(103,232,249,.2);
 }
 
-// ===========================================
-// LOCAL WEATHER FALLBACK
-// ===========================================
+.cosmo-voice-title {
+  flex: 1;
+}
 
-function answerQuestion(
-  question: string,
-  data: WeatherData,
-  language: Language
-) {
-  const q = question.toLowerCase();
-  const hindi = language === 'hi-IN';
+.cosmo-voice-title h3 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.cosmo-voice-title p {
+  margin-top: 5px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.cosmo-voice-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #94a3b8;
+  padding: 8px 12px;
+  border-radius: 20px;
+  border: 1px solid rgba(148,163,184,.16);
+  background: rgba(148,163,184,.06);
+}
+
+.cosmo-voice-badge.online {
+  color: #6ee7b7;
+  border-color: rgba(52,211,153,.2);
+  background: rgba(52,211,153,.08);
+}
+
+.cosmo-voice-badge.error {
+  color: #fca5a5;
+  border-color: rgba(248,113,113,.2);
+}
+
+.cosmo-voice-dot {
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.cosmo-voice-settings {
+  display: flex;
+  justify-content: center;
+  margin-top: 24px;
+}
+
+.cosmo-voice-language {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #67e8f9;
+}
+
+.cosmo-voice-language select {
+  padding: 9px 16px;
+  border-radius: 10px;
+  color: #e2e8f0;
+  background: #0d1d31;
+  border: 1px solid rgba(103,232,249,.15);
+  outline: none;
+  cursor: pointer;
+}
+
+.cosmo-voice-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 30px 0 10px;
+}
+
+.cosmo-voice-orb {
+  position: relative;
+  width: 280px;
+  height: 280px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 15px;
+}
+
+.cosmo-voice-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid rgba(103,232,249,.25);
+  pointer-events: none;
+}
+
+.cosmo-voice-ring.one {
+  width: 180px;
+  height: 180px;
+}
+
+.cosmo-voice-ring.two {
+  width: 215px;
+  height: 215px;
+  border-style: dashed;
+  animation: cosmoVoiceRotate 30s linear infinite;
+}
+
+.cosmo-voice-ring.three {
+  width: 250px;
+  height: 250px;
+  opacity: .45;
+}
+
+.cosmo-voice-core {
+  position: relative;
+  z-index: 1;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: white;
+  background:
+    radial-gradient(
+      circle at 32% 20%,
+      #cffafe,
+      #06b6d4 25%,
+      #2563eb 58%,
+      #6d28d9 100%
+    );
+  box-shadow:
+    0 0 35px rgba(34,211,238,.45),
+    0 0 75px rgba(37,99,235,.35),
+    inset 0 0 25px rgba(255,255,255,.2);
+  animation: cosmoVoiceBreathe 5s ease-in-out infinite;
+}
+
+.cosmo-voice-orb.listening .cosmo-voice-core {
+  background:
+    radial-gradient(
+      circle at 30% 20%,
+      #d1fae5,
+      #10b981,
+      #0891b2,
+      #1d4ed8
+    );
+  animation: cosmoVoiceBreathe 1.2s ease-in-out infinite;
+}
+
+.cosmo-voice-orb.thinking .cosmo-voice-core {
+  animation: cosmoVoiceBreathe .8s ease-in-out infinite;
+}
+
+.cosmo-voice-orb.speaking .cosmo-voice-core {
+  animation: cosmoVoiceBreathe .6s ease-in-out infinite;
+}
+
+.cosmo-voice-orb.listening .cosmo-voice-ring,
+.cosmo-voice-orb.speaking .cosmo-voice-ring {
+  animation: cosmoVoiceWave 2s ease-out infinite;
+}
+
+.cosmo-voice-orb .cosmo-voice-ring.two {
+  animation-delay: .3s;
+}
+
+.cosmo-voice-orb .cosmo-voice-ring.three {
+  animation-delay: .6s;
+}
+
+.cosmo-voice-status {
+  color: #f8fafc;
+  font-size: 23px;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+
+.cosmo-voice-description {
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.cosmo-voice-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin-top: 25px;
+}
+
+.cosmo-voice-button {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: white;
+  border: 1px solid rgba(255,255,255,.18);
+  background: linear-gradient(
+    135deg,
+    #0891b2,
+    #2563eb
+  );
+  box-shadow: 0 0 30px rgba(34,211,238,.22);
+  cursor: pointer;
+  transition: transform .2s ease;
+}
+
+.cosmo-voice-button:hover {
+  transform: scale(1.07);
+}
+
+.cosmo-voice-button.disconnect {
+  background: linear-gradient(
+    135deg,
+    #ef4444,
+    #b91c1c
+  );
+  box-shadow: 0 0 30px rgba(239,68,68,.2);
+}
+
+.cosmo-voice-label {
+  display: block;
+  margin-top: 12px;
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.cosmo-voice-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(239,68,68,.08);
+  border: 1px solid rgba(239,68,68,.2);
+  color: #fca5a5;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.cosmo-voice-footer {
+  margin-top: 26px;
+  text-align: center;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.cosmo-voice-spinner {
+  animation: cosmoVoiceRotate 1s linear infinite;
+}
+
+@keyframes cosmoVoiceRotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cosmoVoiceBreathe {
+  0%, 100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.09);
+  }
+}
+
+@keyframes cosmoVoiceWave {
+  0% {
+    transform: scale(.9);
+    opacity: .65;
+  }
+
+  100% {
+    transform: scale(1.15);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .cosmo-voice-panel {
+    padding: 18px;
+  }
+
+  .cosmo-voice-orb {
+    width: 250px;
+    max-width: 100%;
+    height: 250px;
+    transform: scale(.86);
+  }
+
+  .cosmo-voice-title h3 {
+    font-size: 18px;
+  }
+
+  .cosmo-voice-status {
+    font-size: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cosmo-voice-core,
+  .cosmo-voice-ring,
+  .cosmo-voice-spinner {
+    animation: none !important;
+  }
+}
+
+.cw-reduce-motion .cosmo-voice-core,
+.cw-reduce-motion .cosmo-voice-ring {
+  animation: none !important;
+}
+`;
+
+// ==========================================
+// WEATHER CONTEXT
+// ==========================================
+
+function getWeatherContext(data: WeatherData) {
 
   const {
     current,
     daily,
-    hourly,
     location,
+    airQuality,
   } = data;
 
-  const start = Math.max(
-    0,
-    hourly.time.findIndex(
-      time => time >= current.time
-    )
-  );
-
-  const rainValues =
-    hourly.precipitationProbability
-      .slice(start, start + 6)
-      .filter(value =>
-        typeof value === 'number' &&
-        Number.isFinite(value)
-      );
-
-  const rain = rainValues.length
-    ? Math.max(...rainValues)
-    : null;
-
-  const temp = format(current.temperature);
-  const humidity = format(current.humidity);
-  const wind = format(current.windSpeed);
-  const aqi = data.airQuality?.europeanAqi;
-
-  if (
-    /tomorrow|कल का|कल मौसम|kal ka|kal mausam/.test(q)
-  ) {
-    const high = format(
-      daily.temperature2mMax[1]
-    );
-
-    const low = format(
-      daily.temperature2mMin[1]
-    );
-
-    const chance = format(
-      daily.precipitationProbabilityMax[1]
-    );
-
-    return hindi
-      ? `कल ${location.name} में अधिकतम तापमान ${high} डिग्री और न्यूनतम तापमान ${low} डिग्री रहने का अनुमान है। बारिश की संभावना ${chance} प्रतिशत है।`
-      : `Tomorrow in ${location.name}, the forecast high is ${high} degrees and the low is ${low} degrees. Rain probability is ${chance} percent.`;
-  }
-
-  if (/rain|बारिश|वर्षा|barish/.test(q)) {
-    if (rain === null) {
-      return hindi
-        ? 'बारिश का अनुमान उपलब्ध नहीं है।'
-        : 'Rain forecast is unavailable.';
-    }
-
-    return hindi
-      ? `अगले छह घंटों में बारिश की अधिकतम संभावना ${rain} प्रतिशत है।`
-      : `The highest hourly rain probability in the next six hours is ${rain} percent.`;
-  }
-
-  if (/humidity|नमी|आर्द्रता|nami/.test(q)) {
-    return hindi
-      ? `अभी हवा में नमी ${humidity} प्रतिशत है।`
-      : `Current humidity is ${humidity} percent.`;
-  }
-
-  if (
-    /aqi|pollution|air quality|प्रदूषण|वायु गुणवत्ता/.test(q)
-  ) {
-    if (
-      typeof aqi !== 'number' ||
-      !Number.isFinite(aqi)
-    ) {
-      return hindi
-        ? 'वायु गुणवत्ता का डेटा उपलब्ध नहीं है।'
-        : 'Air quality data is unavailable.';
-    }
-
-    return hindi
-      ? `वर्तमान अनुमानित यूरोपीय एयर क्वालिटी इंडेक्स ${aqi} है।`
-      : `The estimated European Air Quality Index is ${aqi}.`;
-  }
-
-  if (/wind|हवा|पवन|hawa/.test(q)) {
-    return hindi
-      ? `अभी हवा की गति ${wind} किलोमीटर प्रति घंटा है।`
-      : `Current wind speed is ${wind} kilometers per hour.`;
-  }
-
-  if (/sunrise|सूर्योदय/.test(q)) {
-    return hindi
-      ? `आज सूर्योदय ${clockTime(daily.sunrise[0])} पर है।`
-      : `Sunrise is at ${clockTime(daily.sunrise[0])} local time.`;
-  }
-
-  if (/sunset|सूर्यास्त/.test(q)) {
-    return hindi
-      ? `आज सूर्यास्त ${clockTime(daily.sunset[0])} पर है।`
-      : `Sunset is at ${clockTime(daily.sunset[0])} local time.`;
-  }
-
-  if (/cloud|बादल|badal/.test(q)) {
-    const cover = format(current.cloudCover);
-
-    return hindi
-      ? `अभी बादलों का अनुमानित कवरेज ${cover} प्रतिशत है।`
-      : `Estimated cloud cover is ${cover} percent.`;
-  }
-
-  if (
-    /temperature|तापमान|temp|गर्मी|ठंड/.test(q)
-  ) {
-    return hindi
-      ? `अभी ${location.name} में तापमान ${temp} डिग्री सेल्सियस है।`
-      : `The temperature in ${location.name} is ${temp} degrees Celsius.`;
-  }
-
-  if (/weather|मौसम|mausam|forecast/.test(q)) {
-    return hindi
-      ? `${location.name} में अभी तापमान ${temp} डिग्री है। हवा में नमी ${humidity} प्रतिशत और हवा की गति ${wind} किलोमीटर प्रति घंटा है।`
-      : `In ${location.name}, the temperature is ${temp} degrees Celsius, humidity is ${humidity} percent, and wind speed is ${wind} kilometers per hour.`;
-  }
-
-  return hindi
-    ? 'अभी ऑनलाइन AI उपलब्ध नहीं है। आप स्थानीय मौसम, तापमान, बारिश या नमी के बारे में पूछ सकते हैं।'
-    : 'The online AI is unavailable. You can ask about local weather, temperature, rain or humidity.';
-}
-
-// ===========================================
-// BUILD WEATHER CONTEXT FOR AI
-// ===========================================
-
-function buildWeatherContext(data: WeatherData) {
-  const { current, daily, hourly, location } = data;
-
-  const start = Math.max(
-    0,
-    hourly.time.findIndex(
-      time => time >= current.time
-    )
-  );
-
   return {
+
     city: location.name,
 
-    units: {
-      temperature: 'Celsius',
-      windSpeed: 'km/h',
-      humidity: 'percent',
-      rainProbability: 'percent',
-      cloudCover: 'percent',
+    current: {
+
+      temperature: current.temperature,
+
+      feelsLike: current.feelsLike,
+
+      humidity: current.humidity,
+
+      windSpeed: current.windSpeed,
+
+      cloudCover: current.cloudCover,
+
+      condition: current.weatherDescription,
+
+      pressure: current.pressureMsl,
+
+      uvIndex: current.uvIndex,
+
+      time: current.time,
+
     },
 
-    current: {
-      time: current.time,
-      temperature: current.temperature,
-      humidity: current.humidity,
-      windSpeed: current.windSpeed,
-      cloudCover: current.cloudCover,
-      europeanAqi: data.airQuality?.europeanAqi,
+    airQuality: {
+
+      europeanAqi: airQuality?.europeanAqi,
+
+      pm25: airQuality?.pm2_5,
+
+      pm10: airQuality?.pm10,
+
     },
 
     today: {
-      maximumTemperature:
-        daily.temperature2mMax[0],
 
-      minimumTemperature:
-        daily.temperature2mMin[0],
+      high: daily.temperature2mMax[0],
+
+      low: daily.temperature2mMin[0],
 
       rainProbability:
         daily.precipitationProbabilityMax[0],
 
       sunrise: daily.sunrise[0],
+
       sunset: daily.sunset[0],
+
     },
 
     tomorrow: {
-      maximumTemperature:
-        daily.temperature2mMax[1],
 
-      minimumTemperature:
-        daily.temperature2mMin[1],
+      high: daily.temperature2mMax[1],
+
+      low: daily.temperature2mMin[1],
 
       rainProbability:
         daily.precipitationProbabilityMax[1],
 
-      sunrise: daily.sunrise[1],
-      sunset: daily.sunset[1],
     },
 
-    nextSixHours: hourly.time
-      .slice(start, start + 6)
-      .map((time, index) => ({
-        time,
-
-        temperature:
-          hourly.temperature2m[start + index],
-
-        rainProbability:
-          hourly.precipitationProbability[
-            start + index
-          ],
-
-        humidity:
-          hourly.humidity[start + index],
-      })),
   };
+
 }
 
-// ===========================================
-// MAIN COSMO AI COMPONENT
-// ===========================================
+// ==========================================
+// MAIN VOICE ASSISTANT
+// ==========================================
 
 export default function CosmoVoiceAssistant({
   data,
@@ -294,61 +485,36 @@ export default function CosmoVoiceAssistant({
   const [language, setLanguage] =
     useState<Language>('hi-IN');
 
-  const [listening, setListening] =
+  const [phase, setPhase] =
+    useState<Phase>('idle');
+
+  const [connected, setConnected] =
     useState(false);
 
-  const [speaking, setSpeaking] =
-    useState(false);
-
-  const [thinking, setThinking] =
-    useState(false);
-
-  const [voiceEnabled, setVoiceEnabled] =
-    useState(true);
-
-  const [input, setInput] =
+  const [model, setModel] =
     useState('');
 
-  const [status, setStatus] =
-    useState('Ready to talk');
-
-  const [messages, setMessages] =
-    useState<Message[]>([]);
-
-  const [activeModel, setActiveModel] =
+  const [error, setError] =
     useState('');
 
-  const [connection, setConnection] =
-    useState<'ready' | 'online' | 'fallback'>(
-      'ready'
-    );
+  const dataRef = useRef(data);
 
-  const recognitionRef =
-    useRef<any>(null);
+  const mountedRef = useRef(false);
 
-  const conversationRef =
-    useRef<HTMLDivElement>(null);
+  const sessionRef = useRef(0);
 
-  const mountedRef =
-    useRef(true);
-
-  const dataRef =
-    useRef(data);
-
-  const aiBusyRef =
-    useRef(false);
-
-  const voiceEnabledRef =
-    useRef(true);
-
-  const speechIdRef =
-    useRef(0);
+  const recognitionRef = useRef<any>(null);
 
   const requestRef =
     useRef<AbortController | null>(null);
 
+  const restartRef =
+    useRef<number | null>(null);
+
   useEffect(() => {
+
     dataRef.current = data;
+
   }, [data]);
 
   useEffect(() => {
@@ -359,198 +525,260 @@ export default function CosmoVoiceAssistant({
 
       mountedRef.current = false;
 
-      requestRef.current?.abort();
+      sessionRef.current += 1;
 
-      if (recognitionRef.current) {
-
-        recognitionRef.current.onresult = null;
-        recognitionRef.current.onend = null;
-        recognitionRef.current.onerror = null;
-
-        recognitionRef.current.abort();
-
-        recognitionRef.current = null;
-      }
-
-      speechIdRef.current += 1;
-
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      cleanup();
 
     };
 
   }, []);
 
-  useEffect(() => {
+  function isActive(session: number) {
 
-    const element = conversationRef.current;
+    return (
+      mountedRef.current &&
+      sessionRef.current === session
+    );
 
-    if (element) {
-      element.scrollTop = element.scrollHeight;
-    }
-
-  }, [messages, thinking]);
-
-  // =========================================
-  // STOP VOICE
-  // =========================================
-
-  function stopAudio() {
-
-    speechIdRef.current += 1;
-
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
-
-    setSpeaking(false);
-
-    if (!aiBusyRef.current) {
-      setStatus('Ready to talk');
-    }
   }
 
-  // =========================================
-  // SPEAK AI RESPONSE
-  // =========================================
+  // ========================================
+  // CLEANUP
+  // ========================================
 
-  function speak(
-    text: string,
-    readyStatus = 'Ready to talk'
-  ) {
+  function cleanup() {
 
-    if (!mountedRef.current) return;
+    if (restartRef.current !== null) {
 
-    if (
-      !voiceEnabledRef.current ||
-      !('speechSynthesis' in window)
-    ) {
+      window.clearTimeout(
+        restartRef.current
+      );
 
-      setSpeaking(false);
-      setStatus(readyStatus);
+      restartRef.current = null;
 
-      return;
     }
 
-    const speechId = ++speechIdRef.current;
+    const recognition =
+      recognitionRef.current;
 
-    window.speechSynthesis.cancel();
+    recognitionRef.current = null;
 
-    const cleanText = text
+    if (recognition) {
+
+      recognition.onstart = null;
+      recognition.onresult = null;
+      recognition.onerror = null;
+      recognition.onend = null;
+
+      try {
+
+        recognition.abort();
+
+      } catch {}
+
+    }
+
+    requestRef.current?.abort();
+
+    requestRef.current = null;
+
+    if ('speechSynthesis' in window) {
+
+      window.speechSynthesis.cancel();
+
+    }
+
+  }
+
+  // ========================================
+  // CONNECTION ERROR
+  // ========================================
+
+  function fail(
+    message: string,
+    session: number
+  ) {
+
+    if (!isActive(session)) return;
+
+    sessionRef.current += 1;
+
+    cleanup();
+
+    setConnected(false);
+
+    setModel('');
+
+    setError(message);
+
+    setPhase('error');
+
+  }
+
+  // ========================================
+  // DISCONNECT
+  // ========================================
+
+  function disconnect() {
+
+    sessionRef.current += 1;
+
+    cleanup();
+
+    setConnected(false);
+
+    setPhase('idle');
+
+    setError('');
+
+    setModel('');
+
+  }
+
+  // ========================================
+  // AI VOICE OUTPUT
+  // ========================================
+
+  function speak(
+    answer: string,
+    session: number,
+    lang: Language
+  ) {
+
+    if (!isActive(session)) return;
+
+    if (!('speechSynthesis' in window)) {
+
+      fail(
+        'Voice playback is not supported.',
+        session
+      );
+
+      return;
+
+    }
+
+    const cleanText = answer
       .replace(/[*#`]/g, '')
       .trim();
+
+    if (!cleanText) {
+
+      fail(
+        'AI returned an empty response.',
+        session
+      );
+
+      return;
+
+    }
+
+    window.speechSynthesis.cancel();
 
     const speech =
       new SpeechSynthesisUtterance(cleanText);
 
-    speech.lang = language;
-    speech.rate = 0.96;
+    speech.lang = lang;
+
+    speech.rate = 0.98;
+
     speech.pitch = 1;
+
     speech.volume = 1;
 
     const voices =
       window.speechSynthesis.getVoices();
 
-    const matchingVoice =
+    const selectedVoice =
       voices.find(
         voice =>
           voice.lang.toLowerCase() ===
-          language.toLowerCase()
+          lang.toLowerCase()
       ) ||
       voices.find(
         voice =>
-          voice.lang
-            .toLowerCase()
-            .startsWith(
-              language.split('-')[0]
-            )
+          voice.lang.toLowerCase().startsWith(
+            lang.split('-')[0]
+          )
       );
 
-    if (matchingVoice) {
-      speech.voice = matchingVoice;
-    }
+    if (selectedVoice) {
 
-    setStatus('Preparing voice...');
+      speech.voice = selectedVoice;
+
+    }
 
     speech.onstart = () => {
 
-      if (
-        !mountedRef.current ||
-        speechId !== speechIdRef.current
-      ) return;
+      if (!isActive(session)) return;
 
-      setSpeaking(true);
-      setStatus('Speaking...');
+      setPhase('speaking');
 
     };
 
     speech.onend = () => {
 
-      if (
-        !mountedRef.current ||
-        speechId !== speechIdRef.current
-      ) return;
+      if (!isActive(session)) return;
 
-      setSpeaking(false);
-      setStatus(readyStatus);
+      setPhase('connecting');
+
+      restartRef.current =
+        window.setTimeout(() => {
+
+          restartRef.current = null;
+
+          if (isActive(session)) {
+
+            startListening(session, lang);
+
+          }
+
+        }, 500);
 
     };
 
     speech.onerror = () => {
 
-      if (
-        !mountedRef.current ||
-        speechId !== speechIdRef.current
-      ) return;
+      if (!isActive(session)) return;
 
-      setSpeaking(false);
-
-      setStatus(
-        'Voice unavailable — read the answer below'
+      fail(
+        'Voice playback failed. Reconnect to try again.',
+        session
       );
 
     };
 
-    window.speechSynthesis.speak(speech);
+    setPhase('speaking');
+
+    try {
+
+      window.speechSynthesis.speak(speech);
+
+    } catch {
+
+      fail('Voice playback failed.', session);
+
+    }
 
   }
 
-  // =========================================
-  // AI BACKEND CONNECTION
-  // =========================================
+  // ========================================
+  // AI SERVER REQUEST
+  // ========================================
 
-  async function submitQuestion(
-    question: string
+  async function askAI(
+    question: string,
+    session: number,
+    lang: Language
   ) {
 
-    const text = question.trim();
+    if (!isActive(session)) return;
 
-    if (
-      !text ||
-      aiBusyRef.current
-    ) return;
+    if (requestRef.current) return;
 
-    stopAudio();
+    setPhase('thinking');
 
-    aiBusyRef.current = true;
-
-    setThinking(true);
-
-    setInput('');
-
-    setStatus('Cosmo AI is thinking...');
-
-    setMessages(previous => [
-
-      ...previous.slice(-18),
-
-      {
-        role: 'user',
-        text,
-      },
-
-    ]);
+    setError('');
 
     const controller =
       new AbortController();
@@ -562,16 +790,7 @@ export default function CosmoVoiceAssistant({
       35000
     );
 
-    let answer = '';
-
-    let fallback = false;
-
     try {
-
-      const weatherContext =
-        buildWeatherContext(
-          dataRef.current
-        );
 
       const response = await fetch(
         '/api/cosmo-ai',
@@ -580,16 +799,20 @@ export default function CosmoVoiceAssistant({
           method: 'POST',
 
           headers: {
+
             'Content-Type': 'application/json',
+
           },
 
           body: JSON.stringify({
 
-            question: text.slice(0, 500),
+            question: question.slice(0, 500),
 
-            language,
+            language: lang,
 
-            weather: weatherContext,
+            weather: getWeatherContext(
+              dataRef.current
+            ),
 
           }),
 
@@ -598,60 +821,81 @@ export default function CosmoVoiceAssistant({
         }
       );
 
-      const result = await response.json();
+      let result: any = null;
+
+      try {
+
+        result = await response.json();
+
+      } catch {
+
+        throw new Error(
+          `HTTP ${response.status}: Backend returned an invalid response.`
+        );
+
+      }
 
       if (!response.ok) {
 
+        const detail =
+          typeof result?.error === 'string'
+            ? result.error.slice(0, 180)
+            : 'Backend connection failed';
+
         throw new Error(
-          result.error ||
-          'AI backend unavailable'
+          `HTTP ${response.status}: ${detail}`
         );
 
       }
 
       if (
-        typeof result.answer !== 'string' ||
+        typeof result?.answer !== 'string' ||
         !result.answer.trim()
       ) {
 
         throw new Error(
-          'Empty AI response'
+          'AI returned an empty answer.'
         );
 
       }
 
-      if (!mountedRef.current) return;
+      if (!isActive(session)) return;
 
-      answer = result.answer.trim();
+      setModel(
 
-      setConnection('online');
-
-      setActiveModel(
         typeof result.model === 'string'
           ? result.model
           : 'Online AI'
+
       );
 
-    } catch (error) {
-
-      if (!mountedRef.current) return;
-
-      console.warn(
-        'Cosmo AI request failed:',
-        error
+      speak(
+        result.answer,
+        session,
+        lang
       );
 
-      fallback = true;
+    } catch (err) {
 
-      setConnection('fallback');
+      if (!isActive(session)) return;
 
-      setActiveModel('');
+      const message =
+        controller.signal.aborted
 
-      answer = answerQuestion(
-        text,
-        dataRef.current,
-        language
+          ? 'AI server timeout (35 seconds).'
+
+          : err instanceof Error
+
+            ? err.message
+
+            : 'AI connection failed.';
+
+      console.error(
+        'Cosmo AI:',
+        message
       );
+
+      fail(message, session);
 
     } finally {
 
@@ -661,64 +905,24 @@ export default function CosmoVoiceAssistant({
 
         requestRef.current = null;
 
-        aiBusyRef.current = false;
-
-        if (mountedRef.current) {
-          setThinking(false);
-        }
-
       }
 
     }
 
-    if (
-      !mountedRef.current ||
-      !answer
-    ) return;
-
-    setMessages(previous => [
-
-      ...previous.slice(-19),
-
-      {
-        role: 'assistant',
-
-        text: fallback
-          ? `${
-              language === 'hi-IN'
-                ? '[स्थानीय मौसम असिस्टेंट]'
-                : '[Local weather fallback]'
-            }\n${answer}`
-          : answer,
-
-      },
-
-    ]);
-
-    speak(
-      answer,
-      fallback
-        ? 'Local weather mode'
-        : 'Ready to talk'
-    );
-
   }
 
-  // =========================================
-  // MICROPHONE CONNECTION
-  // =========================================
+  // ========================================
+  // MICROPHONE / SPEECH RECOGNITION
+  // ========================================
 
-  function startListening() {
+  function startListening(
+    session: number,
+    lang: Language
+  ) {
 
-    if (aiBusyRef.current) return;
+    if (!isActive(session)) return;
 
-    if (recognitionRef.current) {
-
-      recognitionRef.current.stop();
-
-      return;
-
-    }
+    if (recognitionRef.current) return;
 
     const browser = window as any;
 
@@ -728,20 +932,23 @@ export default function CosmoVoiceAssistant({
 
     if (!Recognition) {
 
-      setStatus(
-        'Speech recognition unavailable. Please type your question.'
+      fail(
+        'Speech recognition unavailable. Try Google Chrome.',
+        session
       );
 
       return;
 
     }
 
-    stopAudio();
-
     const recognition =
       new Recognition();
 
-    recognition.lang = language;
+    recognitionRef.current = recognition;
+
+    let transcript = '';
+
+    recognition.lang = lang;
 
     recognition.continuous = false;
 
@@ -749,83 +956,94 @@ export default function CosmoVoiceAssistant({
 
     recognition.maxAlternatives = 1;
 
-    recognitionRef.current = recognition;
-
     recognition.onstart = () => {
 
-      if (!mountedRef.current) return;
+      if (!isActive(session)) return;
 
-      setListening(true);
-
-      setStatus('Listening...');
+      setPhase('listening');
 
     };
 
     recognition.onresult = (event: any) => {
 
-      if (!mountedRef.current) return;
+      if (!isActive(session)) return;
 
       const result =
         event.results[event.resultIndex];
 
-      const transcript =
-        result?.[0]?.transcript || '';
-
-      if (transcript.trim()) {
-
-        setListening(false);
-
-        recognition.stop();
-
-        void submitQuestion(transcript);
-
-      }
+      transcript =
+        result?.[0]?.transcript?.trim() || '';
 
     };
 
     recognition.onerror = (event: any) => {
 
-      if (!mountedRef.current) return;
+      if (!isActive(session)) return;
 
-      setListening(false);
+      if (
+        event.error === 'not-allowed' ||
+        event.error === 'service-not-allowed'
+      ) {
 
-      setStatus(
+        fail(
+          'Microphone permission denied.',
+          session
+        );
 
-        event.error === 'not-allowed'
+      } else if (
+        event.error === 'no-speech'
+      ) {
 
-          ? 'Microphone permission denied.'
+        fail(
+          'No speech detected. Tap Connect to try again.',
+          session
+        );
 
-          : 'Microphone unavailable. Try again or type.'
+      } else {
 
-      );
+        fail(
+          `Microphone error: ${event.error}`,
+          session
+        );
+
+      }
 
     };
 
     recognition.onend = () => {
 
-      if (!mountedRef.current) return;
-
-      setListening(false);
-
       if (
         recognitionRef.current === recognition
       ) {
+
         recognitionRef.current = null;
+
       }
 
-      setStatus(previous =>
+      if (!isActive(session)) return;
 
-        previous === 'Listening...'
+      if (transcript) {
 
-          ? 'Ready to talk'
+        void askAI(
+          transcript,
+          session,
+          lang
+        );
 
-          : previous
+      } else {
 
-      );
+        fail(
+          'No voice detected. Please reconnect.',
+          session
+        );
+
+      }
 
     };
 
     try {
+
+      setPhase('connecting');
 
       recognition.start();
 
@@ -833,77 +1051,75 @@ export default function CosmoVoiceAssistant({
 
       recognitionRef.current = null;
 
-      setListening(false);
-
-      setStatus(
-        'Unable to start microphone.'
+      fail(
+        'Unable to start microphone.',
+        session
       );
 
     }
 
   }
 
-  // =========================================
-  // VOICE ON / OFF
-  // =========================================
+  // ========================================
+  // START SESSION
+  // ========================================
 
-  function toggleVoice() {
+  function connect() {
 
-    const enabled =
-      !voiceEnabledRef.current;
+    if (connected) return;
 
-    voiceEnabledRef.current = enabled;
+    cleanup();
 
-    setVoiceEnabled(enabled);
+    const session =
+      ++sessionRef.current;
 
-    if (!enabled) {
+    setError('');
 
-      stopAudio();
+    setModel('');
 
-    }
+    setConnected(true);
+
+    setPhase('connecting');
+
+    startListening(
+      session,
+      language
+    );
 
   }
 
-  const suggestions =
-    language === 'hi-IN'
+  // ========================================
+  // STATUS TEXT
+  // ========================================
 
-      ? [
+  const statusText: Record<Phase, string> = {
 
-          'अभी का मौसम बताओ',
+    idle: 'Ready to Connect',
 
-          'कल का मौसम कैसा रहेगा?',
+    connecting: 'Starting microphone...',
 
-          'बारिश होगी क्या?',
+    listening: 'Listening...',
 
-          'प्रदूषण कितना है?',
+    thinking: 'Cosmo AI is thinking...',
 
-        ]
+    speaking: 'Cosmo AI is speaking...',
 
-      : [
+    error: 'Connection Interrupted',
 
-          'Current weather',
+  };
 
-          'Tomorrow forecast',
-
-          'Will it rain?',
-
-          'Air quality',
-
-        ];
-
-  // =========================================
-  // PREMIUM COSMO AI INTERFACE
-  // =========================================
+  // ========================================
+  // VOICE-ONLY USER INTERFACE
+  // ========================================
 
   return (
 
     <section
-
       id="cosmo-ai"
-
       className="cw-section"
-
     >
+
+      <style>{styles}</style>
 
       <div className="cw-section-heading">
 
@@ -915,465 +1131,229 @@ export default function CosmoVoiceAssistant({
 
         <div>
 
-          <h2>Cosmo Voice Assistant</h2>
+          <h2>Cosmo AI</h2>
 
           <p>
-
-            Intelligent weather and space assistant
-
+            Intelligent Weather & Space Assistant
           </p>
 
         </div>
 
       </div>
 
-      <div className="cw-glass cosmo-ai-panel">
+      <div className="cosmo-voice-panel">
 
-        {/* HEADER */}
+        <div className="cosmo-voice-header">
 
-        <div className="cosmo-ai-header">
+          <div className="cosmo-voice-logo">
 
-          <div className="cosmo-ai-logo">
-
-            <Sparkles size={27} />
+            <Radio size={27} />
 
           </div>
 
-          <div>
+          <div className="cosmo-voice-title">
 
-            <h3>Cosmo AI</h3>
+            <h3>Cosmo Intelligence</h3>
 
             <p>
-
-              {activeModel ||
-
-                'Intelligent Voice Assistant'}
-
+              {model || 'Voice Assistant'}
             </p>
 
           </div>
 
-          <span className="cosmo-ai-ready">
+          <div
+            className={`cosmo-voice-badge ${
+              error
+                ? 'error'
+                : connected && model
+                  ? 'online'
+                  : ''
+            }`}
+          >
 
-            {thinking
+            <span className="cosmo-voice-dot" />
 
-              ? 'Thinking'
+            {
+              error
+                ? 'Disconnected'
+                : connected && model
+                  ? 'AI Online'
+                  : connected
+                    ? 'Voice Active'
+                    : 'Standby'
+            }
 
-              : connection === 'online'
-
-                ? 'AI Online'
-
-                : connection === 'fallback'
-
-                  ? 'Local Mode'
-
-                  : 'Ready'}
-
-          </span>
+          </div>
 
         </div>
 
-        {/* LANGUAGE AND AUDIO SETTINGS */}
+        <div className="cosmo-voice-settings">
 
-        <div className="cosmo-ai-settings">
+          <div className="cosmo-voice-language">
 
-          <div className="cosmo-ai-language">
-
-            <Languages size={18} />
+            <Languages size={19} />
 
             <select
-
+              aria-label="Voice language"
               value={language}
-
-              disabled={
-                listening ||
-                speaking ||
-                thinking
-              }
-
+              disabled={connected}
               onChange={event =>
-
                 setLanguage(
-
                   event.target.value as Language
-
                 )
-
               }
-
-              aria-label="Assistant language"
-
             >
 
               <option value="hi-IN">
-
                 Hindi
-
               </option>
 
               <option value="en-IN">
-
                 English
-
               </option>
 
             </select>
 
           </div>
 
-          <button
-
-            type="button"
-
-            aria-label="Toggle voice output"
-
-            aria-pressed={voiceEnabled}
-
-            className="cw-small-button"
-
-            onClick={toggleVoice}
-
-          >
-
-            {voiceEnabled
-
-              ? <Volume2 size={18} />
-
-              : <VolumeX size={18} />}
-
-            {voiceEnabled
-
-              ? 'Voice ON'
-
-              : 'Voice OFF'}
-
-          </button>
-
         </div>
 
-        {/* ANIMATED AI ORB */}
-
-        <div className="cosmo-ai-orb-container">
+        <div className="cosmo-voice-center">
 
           <div
-
-            className={`cosmo-ai-orb ${
-
-              listening ||
-              speaking ||
-              thinking
-
-                ? 'active'
-
-                : ''
-
-            }`}
-
+            className={`cosmo-voice-orb ${phase}`}
           >
 
-            <div className="cosmo-ai-orb-ring ring-one" />
+            <div className="cosmo-voice-ring one" />
 
-            <div className="cosmo-ai-orb-ring ring-two" />
+            <div className="cosmo-voice-ring two" />
 
-            <div className="cosmo-ai-orb-ring ring-three" />
+            <div className="cosmo-voice-ring three" />
 
-            <div className="cosmo-ai-orb-core">
+            <div className="cosmo-voice-core">
 
-              {thinking
+              {
+                phase === 'thinking' ||
+                phase === 'connecting'
 
-                ? <Loader2 size={58} className="animate-spin" />
+                  ? (
+                    <Loader2
+                      size={58}
+                      className="cosmo-voice-spinner"
+                    />
+                  )
 
-                : <AudioLines size={65} />}
+                  : <AudioLines size={65} />
+
+              }
 
             </div>
 
           </div>
 
-          <h3 aria-live="polite">
+          <h3
+            className="cosmo-voice-status"
+            aria-live="polite"
+          >
 
-            {status}
+            {statusText[phase]}
 
           </h3>
 
-          <p>
+          <p className="cosmo-voice-description">
 
-            Ask about weather in {data.location.name}
+            Explore weather, Earth and space
+
+            <br />
+
+            {data.location.name}
 
           </p>
 
-          {/* MICROPHONE BUTTON */}
+          <div className="cosmo-voice-actions">
 
-          <div className="cosmo-ai-actions">
-
-            <button
-
-              type="button"
-
-              disabled={thinking}
-
-              className={`cosmo-ai-mic ${
-
-                listening
-
-                  ? 'recording'
-
-                  : ''
-
-              }`}
-
-              onClick={startListening}
-
-              aria-label={
-
-                listening
-
-                  ? 'Stop listening'
-
-                  : 'Start microphone'
-
-              }
-
-            >
-
-              {thinking
-
-                ? <Loader2 size={28} className="animate-spin" />
-
-                : listening
-
-                  ? <MicOff size={28} />
-
-                  : <Mic size={28} />}
-
-            </button>
-
-            {speaking && (
+            <div>
 
               <button
 
                 type="button"
 
-                className="cw-small-button"
+                className={`cosmo-voice-button ${
+                  connected
+                    ? 'disconnect'
+                    : ''
+                }`}
 
-                onClick={stopAudio}
+                onClick={
+                  connected
+                    ? disconnect
+                    : connect
+                }
+
+                aria-label={
+                  connected
+                    ? 'Disconnect voice assistant'
+                    : 'Connect voice assistant'
+                }
 
               >
 
-                Stop voice
+                {
+                  connected
+
+                    ? <PhoneOff size={28} />
+
+                    : <Mic size={30} />
+
+                }
 
               </button>
 
-            )}
+              <span className="cosmo-voice-label">
+
+                {
+                  connected
+                    ? 'Disconnect'
+                    : 'Connect'
+                }
+
+              </span>
+
+            </div>
 
           </div>
 
-          <small className="cw-muted">
+          {
+            error && (
 
-            {thinking
+              <div
+                className="cosmo-voice-error"
+                role="alert"
+              >
 
-              ? 'Processing your question'
+                <AlertCircle
+                  size={22}
+                  style={{ flexShrink: 0 }}
+                />
 
-              : listening
+                <span>{error}</span>
 
-                ? 'Microphone active'
+              </div>
 
-                : speaking
-
-                  ? 'Cosmo AI is speaking'
-
-                  : 'Tap the microphone to speak'}
-
-          </small>
-
-        </div>
-
-        {/* CONVERSATION HISTORY */}
-
-        <div
-
-          ref={conversationRef}
-
-          className="cosmo-ai-conversation"
-
-          aria-live="polite"
-
-        >
-
-          {messages.length === 0 && (
-
-            <div className="cosmo-ai-message assistant">
-
-              {language === 'hi-IN'
-
-                ? 'नमस्ते! मैं कॉस्मो AI हूँ। आप मौसम, पृथ्वी और अंतरिक्ष के बारे में सवाल पूछ सकते हैं।'
-
-                : 'Hello! I am Cosmo AI. Ask me about weather, Earth or space.'}
-
-            </div>
-
-          )}
-
-          {messages.map((message, index) => (
-
-            <div
-
-              key={index}
-
-              className={`cosmo-ai-message ${message.role}`}
-
-            >
-
-              <small>
-
-                {message.role === 'assistant'
-
-                  ? 'COSMO AI'
-
-                  : 'YOU'}
-
-              </small>
-
-              <p style={{ whiteSpace: 'pre-wrap' }}>
-
-                {message.text}
-
-              </p>
-
-            </div>
-
-          ))}
-
-          {thinking && (
-
-            <div className="cosmo-ai-message assistant">
-
-              <small>COSMO AI</small>
-
-              <p>
-
-                Thinking...
-
-              </p>
-
-            </div>
-
-          )}
+            )
+          }
 
         </div>
 
-        {/* SUGGESTED QUESTIONS */}
+        <div className="cosmo-voice-footer">
 
-        <div className="cosmo-ai-suggestions">
-
-          {suggestions.map(question => (
-
-            <button
-
-              key={question}
-
-              type="button"
-
-              disabled={listening || thinking}
-
-              onClick={() =>
-
-                void submitQuestion(question)
-
-              }
-
-            >
-
-              {question}
-
-            </button>
-
-          ))}
-
-        </div>
-
-        {/* TEXT INPUT */}
-
-        <form
-
-          className="cosmo-ai-input"
-
-          onSubmit={event => {
-
-            event.preventDefault();
-
-            void submitQuestion(input);
-
-          }}
-
-        >
-
-          <input
-
-            type="text"
-
-            value={input}
-
-            disabled={thinking}
-
-            onChange={event =>
-
-              setInput(event.target.value)
-
-            }
-
-            placeholder="Ask Cosmo AI..."
-
-            aria-label="Ask Cosmo AI a question"
-
-            maxLength={500}
-
-          />
-
-          <button
-
-            type="submit"
-
-            disabled={
-
-              !input.trim() ||
-
-              listening ||
-
-              thinking
-
-            }
-
-            aria-label="Send question"
-
-          >
-
-            {thinking
-
-              ? <Loader2 size={20} className="animate-spin" />
-
-              : <Send size={20} />}
-
-          </button>
-
-        </form>
-
-        {/* CONNECTION AND PRIVACY */}
-
-        <p className="cosmo-ai-privacy">
-
-          Your questions, selected city and weather
-
-          data may be sent to the configured AI provider.
-
-          Speech recognition may use your browser's
-
-          online speech service.
-
-          Microphone access starts only when requested.
-
+          Microphone is active only during a voice session.
+          Questions, city and weather data may be sent
+          to the configured AI provider.
+          Browser speech services may process your voice.
           Do not share private information.
 
-        </p>
+        </div>
 
       </div>
 
