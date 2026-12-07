@@ -5,6 +5,7 @@ import { useWeather, useGeolocation } from '@/hooks/useWeather';
 import { useFavorites } from '@/hooks/useFavorites';
 import { reverseGeocode } from '@/lib/weatherApi';
 import WeatherScene from '@/components/WeatherScene';
+import EarthScene from '@/components/EarthScene';
 import LocationSearch from '@/components/LocationSearch';
 import LiveWeatherPanel from '@/components/LiveWeatherPanel';
 import WeatherDetails from '@/components/WeatherDetails';
@@ -129,6 +130,18 @@ export default function App() {
       {data && !loading && (
         <main className="relative z-20 px-4 sm:px-6 lg:px-8 pb-12 animate-fade-in">
           <div className="max-w-7xl mx-auto">
+            {/* Interactive 3D Earth */}
+            <section className="relative rounded-3xl overflow-hidden border border-white/10 mb-6 h-[420px] sm:h-[480px] lg:h-[600px]">
+              <EarthScene
+                latitude={data.location.latitude}
+                longitude={data.location.longitude}
+              />
+              <div className="absolute top-4 left-4 z-10 pointer-events-none">
+                <h2 className="text-white text-xl font-bold">Earth Explorer</h2>
+                <p className="text-white/60 text-xs">Interactive 3D Globe</p>
+              </div>
+            </section>
+
             {/* Hero section with animated scene */}
             <section className="relative rounded-3xl overflow-hidden border border-white/10 mb-6 h-[420px] sm:h-[480px] lg:h-[540px]">
               <WeatherScene data={data} />
