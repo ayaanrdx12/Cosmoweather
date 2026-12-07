@@ -17,6 +17,40 @@ import type {
   WeatherData
 } from '@/types/weather';
 
+// =============================================
+// COSMO AI LIVE — V5 ADVANCED VOICE ENGINE
+// =============================================
+
+const BACKEND_VERSION = 'cosmo-realtime-v5';
+
+const AUDIO_SETTINGS = {
+
+  INPUT_SAMPLE_RATE: 16000,
+
+  OUTPUT_SAMPLE_RATE: 24000,
+
+  NORMAL_THRESHOLD: 0.012,
+
+  PLAYBACK_THRESHOLD: 0.030,
+
+  NOISE_MULTIPLIER: 3.0,
+
+  PRE_ROLL_FRAMES: 5,
+
+  HOLD_FRAMES: 18,
+
+  NORMAL_ATTACK_FRAMES: 3,
+
+  PLAYBACK_ATTACK_FRAMES: 5,
+
+  HIGH_PASS_FREQUENCY: 100,
+
+  PLAYBACK_BUFFER: 0.10,
+
+  MAX_SOCKET_BUFFER: 65536
+
+};
+
 type Phase =
   | 'idle'
   | 'connecting'
@@ -26,23 +60,59 @@ type Phase =
   | 'error';
 
 type Session = {
+
   closed: boolean;
+
   ready: boolean;
+
   fallback: boolean;
+
   socket: WebSocket | null;
+
   context: AudioContext | null;
+
   stream: MediaStream | null;
+
   processor: AudioWorkletNode | null;
+
   input: MediaStreamAudioSourceNode | null;
+
   mute: GainNode | null;
+
   sources: Set<AudioBufferSourceNode>;
+
   nextTime: number;
+
   turnComplete: boolean;
+
   controller: AbortController;
+
   timer: number | null;
+
 };
 
+type WeatherToolCall = {
+
+  id?: string;
+
+  name: string;
+
+  args?: {
+
+    fields?: unknown;
+
+    period?: unknown;
+
+  };
+
+};
+
+// =============================================
+// PREMIUM LIVE AI INTERFACE
+// =============================================
+
 const styles = `
+
 .cosmo-live-panel {
   position: relative;
   overflow: hidden;
@@ -50,6 +120,7 @@ const styles = `
   border-radius: 25px;
   color: #f8fafc;
   border: 1px solid rgba(103,232,249,.17);
+
   background:
     radial-gradient(
       ellipse at center,
@@ -152,17 +223,22 @@ const styles = `
   display: grid;
   place-items: center;
   color: white;
-  background: radial-gradient(
-    circle at 30% 20%,
-    #cffafe,
-    #06b6d4 25%,
-    #2563eb 60%,
-    #6d28d9
-  );
+
+  background:
+    radial-gradient(
+      circle at 30% 20%,
+      #cffafe,
+      #06b6d4 25%,
+      #2563eb 60%,
+      #6d28d9
+    );
+
   box-shadow:
     0 0 40px #22d3ee66,
     0 0 90px #2563eb44;
-  animation: cosmoPulse 4s ease-in-out infinite;
+
+  animation:
+    cosmoPulse 4s ease-in-out infinite;
 }
 
 .cosmo-live-orb.listening .cosmo-live-core {
@@ -211,9 +287,12 @@ const styles = `
   color: white;
   cursor: pointer;
   border: 1px solid #ffffff22;
-  background: linear-gradient(
-    135deg,#06b6d4,#2563eb
-  );
+
+  background:
+    linear-gradient(
+      135deg,#06b6d4,#2563eb
+    );
+
   box-shadow: 0 0 30px #22d3ee44;
 }
 
@@ -237,12 +316,19 @@ const styles = `
 }
 
 @keyframes cosmoRotate {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes cosmoPulse {
-  0%,100% { transform: scale(1); }
-  50% { transform: scale(1.09); }
+  0%,100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(1.09);
+  }
 }
 
 @keyframes cosmoWave {
@@ -250,6 +336,7 @@ const styles = `
     transform: scale(.9);
     opacity: .7;
   }
+
   100% {
     transform: scale(1.15);
     opacity: 0;
@@ -257,32 +344,43 @@ const styles = `
 }
 
 @media(max-width:520px) {
-  .cosmo-live-panel { padding: 16px; }
+
+  .cosmo-live-panel {
+    padding: 16px;
+  }
+
   .cosmo-live-orb {
     transform: scale(.87);
     height: 250px;
   }
+
 }
 
 @media(prefers-reduced-motion:reduce) {
+
   .cosmo-live-core,
   .cosmo-live-ring,
   .cosmo-live-spin {
     animation: none !important;
   }
+
 }
 
 .cw-reduce-motion .cosmo-live-core,
-.cw-reduce-motion .cosmo-live-ring {
+.cw-reduce-motion .cosmo-live-ring,
+.cw-reduce-motion .cosmo-live-spin {
   animation: none !important;
 }
+
 `;
 
-// ==========================================
-// 16 kHz REALTIME MICROPHONE
-// ==========================================
+// =============================================
+// REALTIME MICROPHONE AUDIO PROCESSOR
+// 16 kHz — 20 ms PCM FRAMES
+// =============================================
 
 const processorCode = `
+
 class CosmoMicProcessor extends AudioWorkletProcessor {
 
   constructor() {
@@ -290,8 +388,11 @@ class CosmoMicProcessor extends AudioWorkletProcessor {
     super();
 
     this.phase = 0;
+
     this.sum = 0;
+
     this.count = 0;
+
     this.index = 0;
 
     this.buffer = new Int16Array(320);
@@ -307,6 +408,7 @@ class CosmoMicProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < input.length; i++) {
 
       this.sum += input[i];
+
       this.count++;
 
       this.phase += 16000;
@@ -324,59 +426,464 @@ class CosmoMicProcessor extends AudioWorkletProcessor {
         );
 
         this.buffer[this.index++] =
+
           value < 0
+
             ? value * 32768
+
             : value * 32767;
 
         this.sum = 0;
+
         this.count = 0;
 
         if (this.index === 320) {
 
-          const frame = this.buffer.buffer;
+          const frame =
+            this.buffer.buffer;
 
           this.port.postMessage(
             frame,
             [frame]
           );
 
-          this.buffer = new Int16Array(320);
+          this.buffer =
+            new Int16Array(320);
+
           this.index = 0;
 
         }
+
       }
+
     }
 
     return true;
+
   }
+
 }
 
 registerProcessor(
   'cosmo-mic-v5',
   CosmoMicProcessor
 );
+
 `;
 
-function encodeAudio(buffer: ArrayBuffer) {
+// =============================================
+// PCM BASE64 ENCODER
+// =============================================
 
-  const bytes = new Uint8Array(buffer);
+function encodeAudio(buffer: ArrayBufferLike) {
+
+  const bytes =
+    new Uint8Array(buffer);
 
   let binary = '';
 
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (
+    let i = 0;
+    i < bytes.length;
+    i++
+  ) {
+
+    binary +=
+      String.fromCharCode(bytes[i]);
+
   }
 
   return btoa(binary);
+
 }
 
-// ==========================================
-// LIVE WEATHER FUNCTION
-// ==========================================
+// =============================================
+// ADVANCED ADAPTIVE NOISE GATE
+// =============================================
+
+class CosmoNoiseGate {
+
+  private noiseFloor = 0.003;
+
+  private speechFrames = 0;
+
+  private holdFrames = 0;
+
+  private gateOpen = false;
+
+  private previousInput = 0;
+
+  private previousOutput = 0;
+
+  private preRoll: Int16Array[] = [];
+
+  private readonly silence =
+    new Int16Array(320);
+
+  private readonly filterAlpha =
+
+    (
+      1 /
+      (
+        2 *
+        Math.PI *
+        AUDIO_SETTINGS.HIGH_PASS_FREQUENCY
+      )
+    ) /
+
+    (
+      (
+        1 /
+        (
+          2 *
+          Math.PI *
+          AUDIO_SETTINGS.HIGH_PASS_FREQUENCY
+        )
+      ) +
+
+      (
+        1 /
+        AUDIO_SETTINGS.INPUT_SAMPLE_RATE
+      )
+    );
+
+  // ===========================================
+  // RESET FILTER
+  // ===========================================
+
+  reset() {
+
+    this.noiseFloor = 0.003;
+
+    this.speechFrames = 0;
+
+    this.holdFrames = 0;
+
+    this.gateOpen = false;
+
+    this.previousInput = 0;
+
+    this.previousOutput = 0;
+
+    this.preRoll = [];
+
+  }
+
+  // ===========================================
+  // PROCESS MICROPHONE FRAME
+  // ===========================================
+
+  process(
+    buffer: ArrayBuffer,
+    aiSpeaking: boolean
+  ): Int16Array {
+
+    const input =
+      new Int16Array(buffer);
+
+    if (input.length !== 320) {
+
+      return this.silence;
+
+    }
+
+    const filtered =
+      new Int16Array(input.length);
+
+    let energy = 0;
+
+    // =========================================
+    // HIGH-PASS BACKGROUND NOISE FILTER
+    // =========================================
+
+    for (
+      let i = 0;
+      i < input.length;
+      i++
+    ) {
+
+      const sample =
+        input[i] / 32768;
+
+      const output =
+        this.filterAlpha *
+
+        (
+          this.previousOutput +
+
+          sample -
+
+          this.previousInput
+        );
+
+      this.previousInput = sample;
+
+      this.previousOutput = output;
+
+      energy += output * output;
+
+      filtered[i] = Math.round(
+
+        Math.max(
+          -1,
+          Math.min(1, output)
+        ) * 32767
+
+      );
+
+    }
+
+    const rms = Math.sqrt(
+
+      energy /
+
+      Math.max(
+        1,
+        input.length
+      )
+
+    );
+
+    // =========================================
+    // PLAYBACK-AWARE NOISE THRESHOLD
+    // =========================================
+
+    const minimumThreshold =
+
+      aiSpeaking
+
+        ? AUDIO_SETTINGS.PLAYBACK_THRESHOLD
+
+        : AUDIO_SETTINGS.NORMAL_THRESHOLD;
+
+    const threshold = Math.max(
+
+      minimumThreshold,
+
+      this.noiseFloor *
+
+      AUDIO_SETTINGS.NOISE_MULTIPLIER
+
+    );
+
+    // =========================================
+    // ADAPT TO SURROUNDING NOISE
+    // =========================================
+
+    if (
+
+      !this.gateOpen &&
+
+      rms < threshold
+
+    ) {
+
+      this.noiseFloor = Math.min(
+
+        0.012,
+
+        Math.max(
+
+          0.001,
+
+          this.noiseFloor * 0.98 +
+
+          rms * 0.02
+
+        )
+
+      );
+
+    }
+
+    // =========================================
+    // SPEECH ATTACK DETECTION
+    // =========================================
+
+    if (!this.gateOpen) {
+
+      if (rms >= threshold) {
+
+        this.speechFrames++;
+
+      } else {
+
+        this.speechFrames = 0;
+
+      }
+
+      const requiredFrames =
+
+        aiSpeaking
+
+          ? AUDIO_SETTINGS.PLAYBACK_ATTACK_FRAMES
+
+          : AUDIO_SETTINGS.NORMAL_ATTACK_FRAMES;
+
+      if (
+        this.speechFrames >= requiredFrames
+      ) {
+
+        this.gateOpen = true;
+
+        this.holdFrames =
+          AUDIO_SETTINGS.HOLD_FRAMES;
+
+        console.log(
+          '[Cosmo AI] Voice gate opened'
+        );
+
+      }
+
+    } else {
+
+      // =======================================
+      // KEEP QUIET SYLLABLES AND WORDS
+      // =======================================
+
+      if (
+        rms >= threshold * 0.65
+      ) {
+
+        this.holdFrames =
+          AUDIO_SETTINGS.HOLD_FRAMES;
+
+      } else {
+
+        this.holdFrames--;
+
+        if (
+          this.holdFrames <= 0
+        ) {
+
+          this.gateOpen = false;
+
+          this.speechFrames = 0;
+
+          console.log(
+            '[Cosmo AI] Voice gate closed'
+          );
+
+        }
+
+      }
+
+    }
+
+    // =========================================
+    // PRESERVE BEGINNING OF USER SPEECH
+    // =========================================
+
+    this.preRoll.push(filtered);
+
+    const delayedFrame =
+
+      this.preRoll.length >
+
+      AUDIO_SETTINGS.PRE_ROLL_FRAMES
+
+        ? this.preRoll.shift()
+
+        : undefined;
+
+    // Preserve continuous PCM timing.
+    // Rejected noise is replaced with silence.
+
+    if (
+      this.gateOpen &&
+      delayedFrame
+    ) {
+
+      return delayedFrame;
+
+    }
+
+    return this.silence;
+
+  }
+
+}
+
+// =============================================
+// ADVANCED MICROPHONE CONSTRAINTS
+// =============================================
+
+function getMicrophoneConstraints() {
+
+  const supported =
+
+    navigator.mediaDevices
+      .getSupportedConstraints() as
+
+      MediaTrackSupportedConstraints & {
+
+        voiceIsolation?: boolean;
+
+      };
+
+  const constraints:
+
+    MediaTrackConstraints & {
+
+      voiceIsolation?: ConstrainBoolean;
+
+    } = {
+
+      channelCount: {
+
+        ideal: 1
+
+      },
+
+      echoCancellation: {
+
+        ideal: true
+
+      },
+
+      noiseSuppression: {
+
+        ideal: true
+
+      },
+
+      // Avoid boosting distant background audio.
+
+      autoGainControl: {
+
+        ideal: false
+
+      }
+
+    };
+
+  // Enable OS or browser voice isolation
+  // only when it is actually supported.
+
+  if (supported.voiceIsolation) {
+
+    constraints.voiceIsolation = {
+
+      ideal: true
+
+    };
+
+  }
+
+  return constraints;
+
+}
+
+// =============================================
+// LIVE WEATHER DATA FUNCTION
+// =============================================
 
 type Reading = {
+
   value: number | string | null;
+
   unit?: string;
+
 };
 
 function reading(
@@ -385,197 +892,437 @@ function reading(
 ): Reading {
 
   if (
+
     typeof value === 'number' &&
+
     Number.isFinite(value)
+
   ) {
-    return { value, unit };
+
+    return {
+
+      value,
+
+      unit
+
+    };
+
   }
 
   if (
+
     typeof value === 'string' &&
+
     value.trim()
+
   ) {
-    return { value, unit };
+
+    return {
+
+      value,
+
+      unit
+
+    };
+
   }
 
-  return { value: null, unit };
-}
+  return {
 
-function getWeather(
-  data: WeatherData,
-  fields: unknown,
-  requestedPeriod: unknown
-) {
+    value: null,
 
-  const period =
-    requestedPeriod === 'today' ||
-    requestedPeriod === 'tomorrow'
-      ? requestedPeriod
-      : 'current';
-
-  const index = period === 'tomorrow' ? 1 : 0;
-
-  const current = data.current;
-  const daily = data.daily;
-  const air = data.airQuality;
-
-  const hourIndex = Math.max(
-    0,
-    data.hourly.time.findIndex(
-      time => time >= current.time
-    )
-  );
-
-  const currentValues: Record<string, Reading> = {
-
-    temperature:
-      reading(current.temperature, '°C'),
-
-    feels_like:
-      reading(current.feelsLike, '°C'),
-
-    humidity:
-      reading(current.humidity, '%'),
-
-    air_pressure:
-      reading(current.pressureMsl, 'hPa'),
-
-    surface_pressure:
-      reading(current.surfacePressure, 'hPa'),
-
-    wind_speed:
-      reading(current.windSpeed, 'km/h'),
-
-    wind_direction:
-      reading(current.windDirection, 'degrees'),
-
-    wind_gusts:
-      reading(current.windGusts, 'km/h'),
-
-    cloud_cover:
-      reading(current.cloudCover, '%'),
-
-    condition:
-      reading(current.weatherDescription),
-
-    rain_probability:
-      reading(
-        data.hourly.precipitationProbability[hourIndex],
-        '%'
-      ),
-
-    rainfall:
-      reading(current.rain, 'mm'),
-
-    visibility:
-      reading(current.visibility, 'm'),
-
-    uv_index:
-      reading(current.uvIndex),
-
-    aqi:
-      reading(air?.europeanAqi, 'European AQI'),
-
-    pm25:
-      reading(air?.pm2_5, 'µg/m³'),
-
-    pm10:
-      reading(air?.pm10, 'µg/m³'),
-
-    sunrise:
-      reading(daily.sunrise[0]),
-
-    sunset:
-      reading(daily.sunset[0]),
-
-    max_temperature:
-      reading(daily.temperature2mMax[0], '°C'),
-
-    min_temperature:
-      reading(daily.temperature2mMin[0], '°C'),
-
-    dew_point:
-      reading(current.dewPoint2m, '°C')
+    unit
 
   };
 
-  const forecastValues: Record<string, Reading> = {
+}
 
-    max_temperature:
-      reading(daily.temperature2mMax[index], '°C'),
+function getWeather(
 
-    min_temperature:
-      reading(daily.temperature2mMin[index], '°C'),
+  data: WeatherData,
 
-    rain_probability:
+  fields: unknown,
+
+  requestedPeriod: unknown
+
+) {
+
+  const period =
+
+    requestedPeriod === 'today' ||
+
+    requestedPeriod === 'tomorrow'
+
+      ? requestedPeriod
+
+      : 'current';
+
+  const index =
+
+    period === 'tomorrow'
+
+      ? 1
+
+      : 0;
+
+  const current = data.current;
+
+  const daily = data.daily;
+
+  const air = data.airQuality;
+
+  const hourIndex =
+
+    data.hourly.time.findIndex(
+
+      time => time >= current.time
+
+    );
+
+  // ===========================================
+  // CURRENT WEATHER MEASUREMENTS
+  // ===========================================
+
+  const currentValues:
+
+    Record<string, Reading> = {
+
+    temperature:
+
       reading(
-        daily.precipitationProbabilityMax[index],
+        current.temperature,
+        '°C'
+      ),
+
+    feels_like:
+
+      reading(
+        current.feelsLike,
+        '°C'
+      ),
+
+    humidity:
+
+      reading(
+        current.humidity,
         '%'
       ),
 
-    rainfall:
-      reading(daily.rainSum[index], 'mm'),
+    air_pressure:
+
+      reading(
+        current.pressureMsl,
+        'hPa'
+      ),
+
+    surface_pressure:
+
+      reading(
+        current.surfacePressure,
+        'hPa'
+      ),
 
     wind_speed:
-      reading(daily.windSpeed10mMax[index], 'km/h maximum'),
 
-    wind_gusts:
-      reading(daily.windGusts10mMax[index], 'km/h maximum'),
+      reading(
+        current.windSpeed,
+        'km/h'
+      ),
 
     wind_direction:
+
       reading(
-        daily.windDirection10mDominant[index],
+        current.windDirection,
         'degrees'
       ),
 
+    wind_gusts:
+
+      reading(
+        current.windGusts,
+        'km/h'
+      ),
+
+    cloud_cover:
+
+      reading(
+        current.cloudCover,
+        '%'
+      ),
+
+    condition:
+
+      reading(
+        current.weatherDescription
+      ),
+
+    rain_probability:
+
+      reading(
+
+        hourIndex >= 0
+
+          ? data.hourly.precipitationProbability[
+              hourIndex
+            ]
+
+          : undefined,
+
+        '%'
+
+      ),
+
+    rainfall:
+
+      reading(
+        current.rain,
+        'mm'
+      ),
+
+    visibility:
+
+      reading(
+        current.visibility,
+        'm'
+      ),
+
     uv_index:
-      reading(daily.uvIndexMax[index], 'daily maximum'),
+
+      reading(
+        current.uvIndex
+      ),
+
+    aqi:
+
+      reading(
+        air?.europeanAqi,
+        'European AQI'
+      ),
+
+    pm25:
+
+      reading(
+        air?.pm2_5,
+        'µg/m³'
+      ),
+
+    pm10:
+
+      reading(
+        air?.pm10,
+        'µg/m³'
+      ),
 
     sunrise:
-      reading(daily.sunrise[index]),
+
+      reading(
+        daily.sunrise[0]
+      ),
 
     sunset:
-      reading(daily.sunset[index])
+
+      reading(
+        daily.sunset[0]
+      ),
+
+    max_temperature:
+
+      reading(
+        daily.temperature2mMax[0],
+        '°C'
+      ),
+
+    min_temperature:
+
+      reading(
+        daily.temperature2mMin[0],
+        '°C'
+      ),
+
+    dew_point:
+
+      reading(
+        current.dewPoint2m,
+        '°C'
+      )
+
+  };
+
+  // ===========================================
+  // DAILY FORECAST DATA
+  // ===========================================
+
+  const forecastValues:
+
+    Record<string, Reading> = {
+
+    max_temperature:
+
+      reading(
+
+        daily.temperature2mMax[index],
+
+        '°C'
+
+      ),
+
+    min_temperature:
+
+      reading(
+
+        daily.temperature2mMin[index],
+
+        '°C'
+
+      ),
+
+    rain_probability:
+
+      reading(
+
+        daily.precipitationProbabilityMax[index],
+
+        '%'
+
+      ),
+
+    rainfall:
+
+      reading(
+
+        daily.rainSum[index],
+
+        'mm'
+
+      ),
+
+    wind_speed:
+
+      reading(
+
+        daily.windSpeed10mMax[index],
+
+        'km/h maximum'
+
+      ),
+
+    wind_gusts:
+
+      reading(
+
+        daily.windGusts10mMax[index],
+
+        'km/h maximum'
+
+      ),
+
+    wind_direction:
+
+      reading(
+
+        daily.windDirection10mDominant[index],
+
+        'degrees'
+
+      ),
+
+    uv_index:
+
+      reading(
+
+        daily.uvIndexMax[index],
+
+        'daily maximum'
+
+      ),
+
+    sunrise:
+
+      reading(
+        daily.sunrise[index]
+      ),
+
+    sunset:
+
+      reading(
+        daily.sunset[index]
+      )
 
   };
 
   const available =
+
     period === 'current'
+
       ? currentValues
+
       : forecastValues;
 
-  const requested = Array.isArray(fields)
-    ? [...new Set(
-        fields.filter(
-          field => typeof field === 'string'
-        )
-      )].slice(0, 12)
-    : [];
+  const requested: string[] =
 
-  const result: Record<string, Reading> = {};
+    Array.isArray(fields)
+
+      ? [
+
+          ...new Set(
+
+            fields.filter(
+
+              (field): field is string =>
+
+                typeof field === 'string'
+
+            )
+
+          )
+
+        ].slice(0, 12)
+
+      : [];
+
+  const result:
+
+    Record<string, Reading> = {};
+
+  // Send only requested measurements.
 
   for (const field of requested) {
 
     if (
+
       Object.prototype.hasOwnProperty.call(
+
         available,
+
         field
+
       )
+
     ) {
 
-      result[field] = available[field];
+      result[field] =
+        available[field];
 
     } else {
 
-      result[field] = { value: null };
+      result[field] = {
+
+        value: null
+
+      };
 
     }
+
   }
 
   console.log(
-    '[Cosmo AI] Weather tool requested:',
+
+    '[Cosmo AI] Weather tool:',
+
     requested,
+
     period
+
   );
 
   return {
@@ -586,86 +1333,119 @@ function getWeather(
 
     period,
 
-    time: period === 'current'
-      ? current.time
-      : daily.time[index],
+    time:
+
+      period === 'current'
+
+        ? current.time
+
+        : daily.time[index],
 
     values: result
 
   };
+
 }
 
-// ==========================================
-// MAIN ASSISTANT
-// ==========================================
+// =============================================
+// COSMO AI MAIN COMPONENT
+// =============================================
 
 export default function CosmoVoiceAssistant({
+
   data
+
 }: {
+
   data: WeatherData
+
 }) {
 
   const [phase, setPhase] =
+
     useState<Phase>('idle');
 
   const [connected, setConnected] =
+
     useState(false);
 
   const [model, setModel] =
+
     useState('');
 
   const [error, setError] =
+
     useState('');
 
   const sessionRef =
+
     useRef<Session | null>(null);
 
   const dataRef = useRef(data);
 
   useEffect(() => {
+
     dataRef.current = data;
+
   }, [data]);
 
   useEffect(() => {
 
     return () => {
 
-      const session = sessionRef.current;
+      const session =
+        sessionRef.current;
 
       sessionRef.current = null;
 
       if (session) {
+
         closeSession(session);
+
       }
 
     };
 
   }, []);
 
-  function active(session: Session) {
+  function active(
+    session: Session
+  ) {
 
     return (
+
       !session.closed &&
+
       sessionRef.current === session
+
     );
+
   }
 
-  // ========================================
-  // AUDIO INTERRUPTION
-  // ========================================
+  // ===========================================
+  // STOP AI AUDIO IMMEDIATELY
+  // ===========================================
 
-  function stopAudio(session: Session) {
+  function stopAudio(
+    session: Session
+  ) {
 
-    for (const source of session.sources) {
+    for (
+      const source of session.sources
+    ) {
 
       source.onended = null;
 
       try {
+
         source.stop();
+
       } catch {}
 
       try {
+
         source.disconnect();
+
       } catch {}
 
     }
@@ -673,24 +1453,37 @@ export default function CosmoVoiceAssistant({
     session.sources.clear();
 
     session.nextTime = 0;
+
     session.turnComplete = true;
+
   }
 
-  // ========================================
-  // SESSION CLEANUP
-  // ========================================
+  // ===========================================
+  // CLOSE CONNECTION AND MICROPHONE
+  // ===========================================
 
-  function closeSession(session: Session) {
+  function closeSession(
+    session: Session
+  ) {
 
     if (session.closed) return;
 
     session.closed = true;
+
     session.ready = false;
 
     session.controller.abort();
 
-    if (session.timer !== null) {
-      clearTimeout(session.timer);
+    if (
+      session.timer !== null
+    ) {
+
+      clearTimeout(
+        session.timer
+      );
+
+      session.timer = null;
+
     }
 
     stopAudio(session);
@@ -698,12 +1491,17 @@ export default function CosmoVoiceAssistant({
     if (session.socket) {
 
       session.socket.onmessage = null;
+
       session.socket.onopen = null;
-      session.socket.onerror = null;
+
       session.socket.onclose = null;
 
+      session.socket.onerror = null;
+
       try {
+
         session.socket.close();
+
       } catch {}
 
     }
@@ -711,47 +1509,75 @@ export default function CosmoVoiceAssistant({
     if (session.processor) {
 
       session.processor.port.onmessage = null;
-      session.processor.disconnect();
+
+      try {
+
+        session.processor.disconnect();
+
+        session.processor.port.close();
+
+      } catch {}
 
     }
 
     session.input?.disconnect();
+
     session.mute?.disconnect();
 
     session.stream?.getTracks().forEach(
+
       track => track.stop()
+
     );
 
     if (
+
       session.context &&
+
       session.context.state !== 'closed'
+
     ) {
 
       void session.context.close()
         .catch(() => {});
 
     }
+
   }
+
+  // ===========================================
+  // DISCONNECT BUTTON
+  // ===========================================
 
   function disconnect() {
 
-    const session = sessionRef.current;
+    const session =
+      sessionRef.current;
 
     sessionRef.current = null;
 
     if (session) {
+
       closeSession(session);
+
     }
 
     setConnected(false);
+
     setPhase('idle');
+
     setModel('');
+
     setError('');
+
   }
 
   function fail(
+
     session: Session,
+
     message: string
+
   ) {
 
     if (!active(session)) return;
@@ -761,75 +1587,136 @@ export default function CosmoVoiceAssistant({
     closeSession(session);
 
     setConnected(false);
+
     setPhase('error');
+
     setError(message);
+
     setModel('');
+
   }
 
-  // ========================================
-  // SMOOTH NATIVE PCM AUDIO
-  // ========================================
+  // ===========================================
+  // SMOOTH ORIGINAL GEMINI PCM PLAYBACK
+  // ===========================================
 
   function playAudio(
+
     session: Session,
+
     base64: string,
+
     rate: number
+
   ) {
 
     if (!active(session)) return;
 
-    const context = session.context;
+    const context =
+      session.context;
 
     if (!context) return;
 
     const raw = atob(base64);
 
-    const bytes = new Uint8Array(raw.length);
+    const bytes =
 
-    for (let i = 0; i < raw.length; i++) {
-      bytes[i] = raw.charCodeAt(i);
+      new Uint8Array(raw.length);
+
+    for (
+
+      let i = 0;
+
+      i < raw.length;
+
+      i++
+
+    ) {
+
+      bytes[i] =
+        raw.charCodeAt(i);
+
     }
 
-    const samples = Math.floor(
-      bytes.length / 2
-    );
+    const samples =
+
+      Math.floor(
+        bytes.length / 2
+      );
 
     if (!samples) return;
 
-    const buffer = context.createBuffer(
-      1,
-      samples,
-      rate
-    );
+    const buffer =
 
-    const view = new DataView(bytes.buffer);
+      context.createBuffer(
 
-    const channel = buffer.getChannelData(0);
+        1,
 
-    for (let i = 0; i < samples; i++) {
+        samples,
+
+        rate
+
+      );
+
+    const view =
+
+      new DataView(bytes.buffer);
+
+    const channel =
+
+      buffer.getChannelData(0);
+
+    for (
+
+      let i = 0;
+
+      i < samples;
+
+      i++
+
+    ) {
 
       channel[i] =
-        view.getInt16(i * 2, true) / 32768;
+
+        view.getInt16(
+
+          i * 2,
+
+          true
+
+        ) / 32768;
 
     }
 
     const source =
+
       context.createBufferSource();
 
     source.buffer = buffer;
 
-    source.connect(context.destination);
+    source.connect(
+      context.destination
+    );
 
-    // 100 ms initial jitter buffer.
-    // Do not add delay between queued chunks.
+    // =========================================
+    // CONTINUOUS AUDIO QUEUE
+    // =========================================
 
-    const now = context.currentTime;
+    const now =
+      context.currentTime;
 
-    const start = session.nextTime > now
-      ? session.nextTime
-      : now + 0.10;
+    const start =
+
+      session.nextTime > now
+
+        ? session.nextTime
+
+        : now +
+
+          AUDIO_SETTINGS.PLAYBACK_BUFFER;
 
     session.nextTime =
+
       start + buffer.duration;
 
     session.sources.add(source);
@@ -843,88 +1730,143 @@ export default function CosmoVoiceAssistant({
       source.disconnect();
 
       if (
+
         active(session) &&
+
         session.turnComplete &&
+
         session.sources.size === 0
+
       ) {
 
         setPhase('listening');
 
       }
+
     };
 
     source.start(start);
 
     setPhase('speaking');
+
   }
 
-  // ========================================
-  // PERSISTENT LIVE CONNECTION
-  // ========================================
+  // ===========================================
+  // PERSISTENT GEMINI LIVE WEBSOCKET
+  // ===========================================
 
   async function openSocket(
+
     session: Session,
+
     fallback = false
+
   ) {
 
     if (!active(session)) return;
 
     session.ready = false;
+
     session.fallback = fallback;
 
     setPhase('connecting');
 
-    // Do not send weather data during setup.
+    // Do not upload weather data during setup.
 
     const response = await fetch(
+
       '/api/cosmo-ai',
+
       {
 
         method: 'POST',
 
         headers: {
-          'Content-Type': 'application/json'
+
+          'Content-Type':
+
+            'application/json'
+
         },
 
         body: JSON.stringify({
+
           fallback
+
         }),
 
-        signal: session.controller.signal
+        signal:
+
+          session.controller.signal
 
       }
+
     );
 
-    const result = await response.json();
+    const result =
+
+      await response.json();
 
     if (!active(session)) return;
 
-    if (!response.ok || !result.token) {
+    // =========================================
+    // TOKEN AND FALLBACK HANDLING
+    // =========================================
+
+    if (
+
+      !response.ok ||
+
+      !result.token
+
+    ) {
 
       if (
+
         !fallback &&
+
         (
+
           response.status === 429 ||
+
           response.status === 503
+
         )
+
       ) {
 
-        await openSocket(session, true);
+        await openSocket(
+
+          session,
+
+          true
+
+        );
 
         return;
+
       }
 
       throw new Error(
-        result.error || 'Session unavailable'
+
+        result.error ||
+
+        'Session unavailable'
+
       );
+
     }
 
     if (
-      result.version !== 'cosmo-realtime-v5'
+
+      result.version !== BACKEND_VERSION
+
     ) {
 
       throw new Error(
-        'Old backend detected. Deploy V5.'
+
+        'Backend version mismatch. Deploy V5.'
+
       );
 
     }
@@ -932,54 +1874,84 @@ export default function CosmoVoiceAssistant({
     const url = new URL(
 
       'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.' +
+
       result.apiVersion +
+
       '.GenerativeService.BidiGenerateContentConstrained'
 
     );
 
     url.searchParams.set(
+
       'access_token',
+
       result.token
+
     );
 
-    const socket = new WebSocket(url);
+    const socket =
+      new WebSocket(url);
 
-    socket.binaryType = 'arraybuffer';
+    socket.binaryType =
+      'arraybuffer';
 
     session.socket = socket;
 
     const currentSocket = () => (
+
       active(session) &&
+
       session.socket === socket
+
     );
 
-    session.timer = window.setTimeout(() => {
+    session.timer =
 
-      if (
-        currentSocket() &&
-        !session.ready
-      ) {
+      window.setTimeout(() => {
 
-        fail(
-          session,
-          'Live connection timeout'
-        );
+        if (
 
-      }
+          currentSocket() &&
 
-    }, 12000);
+          !session.ready
+
+        ) {
+
+          fail(
+
+            session,
+
+            'Live connection timeout'
+
+          );
+
+        }
+
+      }, 12000);
+
+    // =========================================
+    // WEBSOCKET SETUP
+    // =========================================
 
     socket.onopen = () => {
 
       if (!currentSocket()) return;
 
-      socket.send(JSON.stringify({
+      socket.send(
 
-        setup: result.setup
+        JSON.stringify({
 
-      }));
+          setup: result.setup
+
+        })
+
+      );
 
     };
+
+    // =========================================
+    // LIVE AI SERVER MESSAGES
+    // =========================================
 
     socket.onmessage = event => {
 
@@ -988,29 +1960,48 @@ export default function CosmoVoiceAssistant({
       try {
 
         const raw =
+
           typeof event.data === 'string'
+
             ? event.data
+
             : new TextDecoder().decode(
+
                 event.data
+
               );
 
-        const message = JSON.parse(raw);
+        const message =
+          JSON.parse(raw);
 
         if (message.error) {
 
           fail(
+
             session,
+
             'Live AI provider error'
+
           );
 
           return;
+
         }
+
+        // =====================================
+        // CONNECTION READY
+        // =====================================
 
         if (message.setupComplete) {
 
-          if (session.timer !== null) {
+          if (
+            session.timer !== null
+          ) {
 
-            clearTimeout(session.timer);
+            clearTimeout(
+              session.timer
+            );
+
             session.timer = null;
 
           }
@@ -1018,35 +2009,50 @@ export default function CosmoVoiceAssistant({
           session.ready = true;
 
           setConnected(true);
+
           setModel(result.model);
+
           setPhase('listening');
 
           console.log(
-            '[Cosmo AI] V5 Connected'
+
+            '[Cosmo AI] V5 connected — Noise Gate Active'
+
           );
 
         }
 
-        // ==================================
-        // LIVE WEATHER TOOL REQUEST
-        // ==================================
+        // =====================================
+        // LIVE WEATHER FUNCTION CALL
+        // =====================================
 
         const calls =
+
           message.toolCall?.functionCalls;
 
         if (
+
           Array.isArray(calls) &&
+
           calls.length > 0
+
         ) {
 
-          if (session.sources.size === 0) {
+          if (
+            session.sources.size === 0
+          ) {
+
             setPhase('thinking');
+
           }
 
           const functionResponses =
-            calls.map(call => {
 
-              if (call.name === 'get_weather') {
+            calls.map((call: WeatherToolCall) => {
+
+              if (
+                call.name === 'get_weather'
+              ) {
 
                 const weather = getWeather(
 
@@ -1065,10 +2071,13 @@ export default function CosmoVoiceAssistant({
                   name: call.name,
 
                   response: {
+
                     result: weather
+
                   }
 
                 };
+
               }
 
               return {
@@ -1078,7 +2087,9 @@ export default function CosmoVoiceAssistant({
                 name: call.name,
 
                 response: {
+
                   error: 'Unknown tool'
+
                 }
 
               };
@@ -1086,20 +2097,27 @@ export default function CosmoVoiceAssistant({
             });
 
           if (
+
             socket.readyState === WebSocket.OPEN
+
           ) {
 
-            socket.send(JSON.stringify({
+            socket.send(
 
-              toolResponse: {
+              JSON.stringify({
 
-                functionResponses
+                toolResponse: {
 
-              }
+                  functionResponses
 
-            }));
+                }
+
+              })
+
+            );
 
           }
+
         }
 
         const content =
@@ -1107,14 +2125,16 @@ export default function CosmoVoiceAssistant({
 
         if (!content) return;
 
-        // ==================================
-        // REAL INTERRUPTION
-        // ==================================
+        // =====================================
+        // REAL USER INTERRUPTION
+        // =====================================
 
         if (content.interrupted) {
 
           console.warn(
+
             '[Cosmo AI] Server detected interruption'
+
           );
 
           stopAudio(session);
@@ -1122,86 +2142,132 @@ export default function CosmoVoiceAssistant({
           setPhase('listening');
 
           return;
+
         }
 
-        // ==================================
-        // PLAY COMPLETE NATIVE AUDIO STREAM
-        // ==================================
+        // =====================================
+        // PLAY ORIGINAL AI VOICE
+        // =====================================
 
         for (
+
           const part of
+
           content.modelTurn?.parts || []
+
         ) {
 
           if (part.thought) continue;
 
-          const audio = part.inlineData;
+          const audio =
+            part.inlineData;
 
           if (
+
             !audio?.data ||
+
             !audio.mimeType?.startsWith(
+
               'audio/pcm'
+
             )
+
           ) continue;
 
           const parsedRate = Number(
 
             audio.mimeType.match(
+
               /rate=(\d+)/i
+
             )?.[1]
 
-          ) || 24000;
+          ) ||
+
+          AUDIO_SETTINGS.OUTPUT_SAMPLE_RATE;
 
           const rate =
+
             parsedRate >= 8000 &&
+
             parsedRate <= 48000
 
               ? parsedRate
 
-              : 24000;
+              : AUDIO_SETTINGS.OUTPUT_SAMPLE_RATE;
 
           playAudio(
+
             session,
+
             audio.data,
+
             rate
+
           );
+
         }
+
+        // =====================================
+        // COMPLETE AI RESPONSE
+        // =====================================
 
         if (content.turnComplete) {
 
           session.turnComplete = true;
 
           console.log(
+
             '[Cosmo AI] Turn complete. Audio queue:',
+
             session.sources.size
+
           );
 
           // Let all queued audio finish.
 
-          if (session.sources.size === 0) {
+          if (
+
+            session.sources.size === 0
+
+          ) {
+
             setPhase('listening');
+
           }
 
         }
 
-      } catch (err) {
+      } catch {
 
         console.error(
-          '[Cosmo AI] Message processing error'
+
+          '[Cosmo AI] Message processing failed'
+
         );
 
         fail(
+
           session,
+
           'Invalid live audio response'
+
         );
 
       }
+
     };
+
+    // =========================================
+    // CONNECTION ERROR HANDLING
+    // =========================================
 
     socket.onerror = () => {
 
       console.warn(
+
         '[Cosmo AI] WebSocket error'
+
       );
 
     };
@@ -1212,68 +2278,102 @@ export default function CosmoVoiceAssistant({
 
       session.ready = false;
 
-      if (session.timer !== null) {
+      if (
 
-        clearTimeout(session.timer);
+        session.timer !== null
+
+      ) {
+
+        clearTimeout(
+          session.timer
+        );
+
         session.timer = null;
 
       }
 
-      console.warn(
-        '[Cosmo AI] Connection closed:',
-        event.code
-      );
-
       stopAudio(session);
 
-      const reason = event.reason || '';
+      console.warn(
+
+        '[Cosmo AI] WebSocket closed:',
+
+        event.code
+
+      );
+
+      const reason =
+        event.reason || '';
 
       const denied =
 
         event.code === 1008 ||
 
         /permission|unauthorized|forbidden|safety|invalid.api.key|age.restriction/i
+
           .test(reason);
 
       const retryable =
 
-        [1011, 1012, 1013].includes(event.code) ||
+        [1011, 1012, 1013]
+
+          .includes(event.code) ||
 
         /quota|resource.exhausted|rate.limit/i
+
           .test(reason);
 
+      // =======================================
+      // AUTOMATIC BACKUP AI
+      // =======================================
+
       if (
+
         !session.fallback &&
+
         !denied &&
+
         retryable
+
       ) {
 
         void openSocket(
+
           session,
+
           true
+
         ).catch(() => {
 
           fail(
+
             session,
+
             'Backup AI unavailable'
+
           );
 
         });
 
         return;
+
       }
 
       fail(
+
         session,
+
         `Live session ended (${event.code}). Reconnect.`
+
       );
 
     };
+
   }
 
-  // ========================================
-  // CONNECT MICROPHONE
-  // ========================================
+  // ===========================================
+  // ADVANCED MICROPHONE CONNECTION
+  // ===========================================
 
   async function connect() {
 
@@ -1282,14 +2382,21 @@ export default function CosmoVoiceAssistant({
     const session: Session = {
 
       closed: false,
+
       ready: false,
+
       fallback: false,
 
       socket: null,
+
       context: null,
+
       stream: null,
+
       processor: null,
+
       input: null,
+
       mute: null,
 
       sources: new Set(),
@@ -1298,7 +2405,9 @@ export default function CosmoVoiceAssistant({
 
       turnComplete: true,
 
-      controller: new AbortController(),
+      controller:
+
+        new AbortController(),
 
       timer: null
 
@@ -1307,11 +2416,30 @@ export default function CosmoVoiceAssistant({
     sessionRef.current = session;
 
     setConnected(true);
+
     setModel('');
+
     setError('');
+
     setPhase('connecting');
 
     try {
+
+      if (
+
+        !navigator.mediaDevices ||
+
+        !navigator.mediaDevices.getUserMedia
+
+      ) {
+
+        throw new Error(
+
+          'Microphone access unavailable'
+
+        );
+
+      }
 
       const context = new AudioContext({
 
@@ -1328,32 +2456,35 @@ export default function CosmoVoiceAssistant({
       if (!context.audioWorklet) {
 
         throw new Error(
+
           'AudioWorklet unsupported'
+
         );
 
       }
 
+      // =======================================
+      // ADVANCED NOISE CANCELLATION SETTINGS
+      // =======================================
+
       const stream =
+
         await navigator.mediaDevices.getUserMedia({
 
-          audio: {
+          audio:
 
-            channelCount: 1,
+            getMicrophoneConstraints(),
 
-            echoCancellation: true,
-
-            noiseSuppression: true,
-
-            autoGainControl: true
-
-          }
+          video: false
 
         });
 
       if (!active(session)) {
 
         stream.getTracks().forEach(
+
           track => track.stop()
+
         );
 
         return;
@@ -1362,32 +2493,59 @@ export default function CosmoVoiceAssistant({
 
       session.stream = stream;
 
+      const track =
+        stream.getAudioTracks()[0];
+
+      console.log(
+
+        '[Cosmo AI] Microphone settings:',
+
+        track?.getSettings()
+
+      );
+
+      // =======================================
+      // LOAD REALTIME AUDIO PROCESSOR
+      // =======================================
+
       const blob = new Blob(
 
         [processorCode],
 
-        { type: 'application/javascript' }
+        {
+
+          type: 'application/javascript'
+
+        }
 
       );
 
       const workletURL =
+
         URL.createObjectURL(blob);
 
       try {
 
         await context.audioWorklet.addModule(
+
           workletURL
+
         );
 
       } finally {
 
-        URL.revokeObjectURL(workletURL);
+        URL.revokeObjectURL(
+
+          workletURL
+
+        );
 
       }
 
       if (!active(session)) return;
 
       const processor =
+
         new AudioWorkletNode(
 
           context,
@@ -1399,67 +2557,187 @@ export default function CosmoVoiceAssistant({
       session.processor = processor;
 
       const input =
+
         context.createMediaStreamSource(
+
           stream
+
         );
 
       session.input = input;
 
-      const mute = context.createGain();
+      const mute =
+
+        context.createGain();
 
       mute.gain.value = 0;
 
       session.mute = mute;
 
+      // Keep worklet running without playing
+      // microphone audio through the speakers.
+
       input.connect(processor);
 
       processor.connect(mute);
 
-      mute.connect(context.destination);
+      mute.connect(
+
+        context.destination
+
+      );
+
+      // =======================================
+      // CREATE ADVANCED NOISE GATE
+      // =======================================
+
+      const noiseGate =
+
+        new CosmoNoiseGate();
+
+      let previousSocket:
+
+        WebSocket | null = null;
+
+      // =======================================
+      // CLEAN MICROPHONE AUDIO BEFORE SENDING
+      // =======================================
 
       processor.port.onmessage = event => {
 
         if (
+
           !active(session) ||
+
           !session.ready
-        ) return;
 
-        const socket = session.socket;
+        ) {
 
-        if (
-          !socket ||
-          socket.readyState !== WebSocket.OPEN
-        ) return;
+          if (previousSocket) {
 
-        if (socket.bufferedAmount > 65536) {
+            noiseGate.reset();
 
-          fail(
-            session,
-            'Audio network is too slow'
-          );
-
-          return;
-        }
-
-        socket.send(JSON.stringify({
-
-          realtimeInput: {
-
-            audio: {
-
-              mimeType:
-                'audio/pcm;rate=16000',
-
-              data:
-                encodeAudio(event.data)
-
-            }
+            previousSocket = null;
 
           }
 
-        }));
+          return;
+
+        }
+
+        const socket =
+          session.socket;
+
+        if (
+
+          !socket ||
+
+          socket.readyState !== WebSocket.OPEN
+
+        ) return;
+
+        if (
+          previousSocket !== socket
+        ) {
+
+          noiseGate.reset();
+
+          previousSocket = socket;
+
+        }
+
+        if (
+
+          socket.bufferedAmount >
+
+          AUDIO_SETTINGS.MAX_SOCKET_BUFFER
+
+        ) {
+
+          fail(
+
+            session,
+
+            'Audio network is too slow'
+
+          );
+
+          return;
+
+        }
+
+        if (
+
+          !(event.data instanceof ArrayBuffer)
+
+        ) return;
+
+        // Stronger filtering when AI is speaking.
+        // The microphone still permits barge-in.
+
+        const aiSpeaking =
+
+          session.sources.size > 0;
+
+        const cleanPCM =
+
+          noiseGate.process(
+
+            event.data,
+
+            aiSpeaking
+
+          );
+
+        // Send filtered audio directly to Gemini.
+
+        try {
+
+          socket.send(
+
+            JSON.stringify({
+
+              realtimeInput: {
+
+                audio: {
+
+                  mimeType:
+
+                    'audio/pcm;rate=16000',
+
+                  data:
+
+                    encodeAudio(
+
+                      cleanPCM.buffer
+
+                    )
+
+                }
+
+              }
+
+            })
+
+          );
+
+        } catch {
+
+          fail(
+
+            session,
+
+            'Microphone audio connection lost'
+
+          );
+
+        }
 
       };
+
+      // =======================================
+      // START LIVE AI SESSION
+      // =======================================
 
       await openSocket(session);
 
@@ -1478,7 +2756,12 @@ export default function CosmoVoiceAssistant({
       );
 
     }
+
   }
+
+  // ===========================================
+  // AI STATUS LABELS
+  // ===========================================
 
   const labels: Record<Phase, string> = {
 
@@ -1496,11 +2779,18 @@ export default function CosmoVoiceAssistant({
 
   };
 
+  // ===========================================
+  // MAIN UI
+  // ===========================================
+
   return (
 
     <section
+
       id="cosmo-ai"
+
       className="cw-section"
+
     >
 
       <style>{styles}</style>
@@ -1508,7 +2798,9 @@ export default function CosmoVoiceAssistant({
       <div className="cw-section-heading">
 
         <div className="cw-section-icon">
+
           <Sparkles size={24} />
+
         </div>
 
         <div>
@@ -1516,7 +2808,9 @@ export default function CosmoVoiceAssistant({
           <h2>Cosmo AI Live</h2>
 
           <p>
+
             Natural Voice Intelligence
+
           </p>
 
         </div>
@@ -1528,7 +2822,9 @@ export default function CosmoVoiceAssistant({
         <div className="cosmo-live-header">
 
           <div className="cosmo-live-logo">
+
             <AudioLines size={25} />
+
           </div>
 
           <div className="cosmo-live-title">
@@ -1536,25 +2832,39 @@ export default function CosmoVoiceAssistant({
             <h3>Cosmo AI</h3>
 
             <p>
+
               {model || 'Realtime Intelligence'}
+
             </p>
 
           </div>
 
           <span
+
             className={`cosmo-live-indicator ${
+
               connected && model
+
                 ? 'online'
+
                 : ''
+
             }`}
+
           >
 
             ● {
+
               connected && model
+
                 ? 'Live'
+
                 : connected
+
                   ? 'Connecting'
+
                   : 'Standby'
+
             }
 
           </span>
@@ -1564,7 +2874,9 @@ export default function CosmoVoiceAssistant({
         <div className="cosmo-live-center">
 
           <div
+
             className={`cosmo-live-orb ${phase}`}
+
           >
 
             <div className="cosmo-live-ring one" />
@@ -1576,15 +2888,28 @@ export default function CosmoVoiceAssistant({
             <div className="cosmo-live-core">
 
               {
+
                 phase === 'connecting' ||
+
                 phase === 'thinking'
 
-                  ? <Loader2
+                  ? (
+
+                    <Loader2
+
                       size={58}
+
                       className="cosmo-live-spin"
+
                     />
 
-                  : <AudioLines size={65} />
+                  )
+
+                  : (
+
+                    <AudioLines size={65} />
+
+                  )
 
               }
 
@@ -1593,8 +2918,11 @@ export default function CosmoVoiceAssistant({
           </div>
 
           <h3
+
             className="cosmo-live-status"
+
             aria-live="polite"
+
           >
 
             {labels[phase]}
@@ -1618,44 +2946,81 @@ export default function CosmoVoiceAssistant({
             type="button"
 
             className={`cosmo-live-button ${
-              connected ? 'stop' : ''
+
+              connected
+
+                ? 'stop'
+
+                : ''
+
             }`}
 
             onClick={
+
               connected
+
                 ? disconnect
+
                 : () => void connect()
+
             }
 
             aria-label={
+
               connected
+
                 ? 'Disconnect'
+
                 : 'Connect'
+
             }
 
           >
 
             {
+
               connected
 
                 ? <PhoneOff size={30} />
 
                 : <Mic size={30} />
+
             }
 
           </button>
 
           <p className="cosmo-live-muted">
 
-            {connected ? 'Disconnect' : 'Connect'}
+            {
+
+              connected
+
+                ? 'Disconnect'
+
+                : 'Connect'
+
+            }
 
           </p>
+
+          {connected && model && (
+
+            <p className="cosmo-live-muted">
+
+              Adaptive Noise Filtering Active
+
+            </p>
+
+          )}
 
           {error && (
 
             <div
+
               className="cosmo-live-error"
+
               role="alert"
+
             >
 
               {error}
@@ -1666,10 +3031,14 @@ export default function CosmoVoiceAssistant({
 
           <p className="cosmo-live-muted">
 
-            Microphone audio is sent to the AI
-            provider during the live session.
+            Filtered microphone audio is sent
+
+            to the AI provider during the session.
+
             Weather readings are shared only
+
             when requested.
+
             Disconnect to stop listening.
 
           </p>
@@ -1681,4 +3050,5 @@ export default function CosmoVoiceAssistant({
     </section>
 
   );
+
 }
