@@ -4246,7 +4246,7 @@ function ObservatoryFooter() {
       <small>
 
         Weather model estimates, astronomical
-        visualizations and voice-assisted information.
+        visualizations.
 
       </small>
 
