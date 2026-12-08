@@ -9,7 +9,6 @@
    Interactive Earth Explorer
    Regional Weather Map
    Astronomy Observatory
-   Cosmo Voice Assistant
    ============================================== */
 
 import {
@@ -91,8 +90,6 @@ import LocationSearch from '@/components/LocationSearch';
 
 import WeatherIcon from '@/components/WeatherIcon';
 
-import CosmoVoiceAssistant from '@/components/CosmoVoiceAssistant';
-
 // ==============================================
 // APPLICATION CONFIGURATION
 // ==============================================
@@ -144,11 +141,6 @@ const NAVIGATION = [
     id: 'space',
     label: 'Space',
     icon: Orbit,
-  },
-  {
-    id: 'cosmo-ai',
-    label: 'Cosmo AI',
-    icon: Sparkles,
   },
   {
     id: 'settings',
@@ -4986,23 +4978,6 @@ export default function App() {
           geoLoading={geoLoading}
 
         />
-
-        {/* ====================================
-            COSMO VOICE ASSISTANT
-
-            Uses the separate component:
-            src/components/CosmoVoiceAssistant.tsx
-
-            Receives selected location weather data.
-            ==================================== */}
-
-        {data && (
-
-          <CosmoVoiceAssistant
-            data={data}
-          />
-
-        )}
 
         {/* ====================================
             WEBSITE FOOTER
